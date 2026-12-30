@@ -77,10 +77,10 @@
         { key: "volta", value: 2.315, sub: "" },
         { key: "mise", value: 6.79, sub: "" }
       ],
-      note: "Measured from getrusage(RUSAGE_CHILDREN). bnm uses 1.14 ms added CPU vs Volta's 2.32 ms and mise's 6.79 ms — about 2× lower than Volta and 6× lower than mise shims."
+      note: "Measured from getrusage(RUSAGE_CHILDREN). bnm uses 1.14 ms added CPU vs Volta's 2.32 ms and mise's 6.79 ms: about 2× lower than Volta and 6× lower than mise shims."
     },
     rss: {
-      title: "Peak manager RSS — which node",
+      title: "Peak manager RSS for which node",
       desc: "Maximum resident set size of a manager-only command (MB, lower is better). Excludes Node itself.",
       unit: "MB",
       fmt: function (v) { return v.toFixed(1); },
@@ -101,12 +101,8 @@
         { key: "volta", value: 22.3, sub: "11.9 + 10.4 MB" },
         { key: "mise", value: 176.0, sub: "" }
       ],
-      note: "Volta is shown as CLI + shim binaries combined (22.3 MB). mise's 176 MB binary embeds backends for many tools — a different scope, not a defect. Installed Node 22.14.0 directories are near-identical (~176 MB). Size uses the current 898 KB release; timing/CPU/RSS charts were measured on the 866 KB benchmark build."
+      note: "Volta is shown as CLI + shim binaries combined (22.3 MB). mise's 176 MB binary embeds backends for many tools, a different scope rather than a defect. Installed Node 22.14.0 directories are near-identical (~176 MB). Size uses the current 898 KB release; timing/CPU/RSS charts were measured on the 866 KB benchmark build."
     }
-  };
-
-  var LABEL_OVERRIDE = {
-    size: { volta: "Volta (CLI + shim)" }
   };
 
   function metricLabel(metricKey, item) {
@@ -168,20 +164,20 @@
   /* ---- Full measurement tables ---- */
   var WALL_ROWS = [
     ["Direct node --version (no manager)", 9.654, 10.137, null, null, null, null],
-    ["Project A shim — Node 22.14.0", 11.331, 11.762, 12.063, 12.324, 17.474, 17.955],
-    ["Project B shim — Node 24.22.0", 11.87, 12.424, 12.844, 13.137, 18.426, 18.877],
+    ["Project A shim, Node 22.14.0", 11.331, 11.762, 12.063, 12.324, 17.474, 17.955],
+    ["Project B shim, Node 24.22.0", 11.87, 12.424, 12.844, 13.137, 18.426, 18.877],
     ["mise hook-env, cold calculation (A)", null, null, null, null, 8.328, 8.71],
-    ["Resolve path — which node (mise: which)", 1.815, 1.996, 3.484, 3.89, 8.769, 9.283],
+    ["Resolve path: which node (mise: which)", 1.815, 1.996, 3.484, 3.89, 8.769, 9.283],
     ["List (mise: ls)", 1.843, 1.935, 3.731, 4.189, 9.084, 9.556],
     ["Version (--version)", 1.782, 1.929, 3.374, 3.684, 6.372, 7.097]
   ];
 
   var CPU_ROWS = [
     ["Direct node --version (no manager)", 7.88, 8.152, null, null, null, null],
-    ["Project A shim — Node 22.14.0", 9.022, 9.347, 10.195, 10.508, 14.67, 15.034],
-    ["Project B shim — Node 24.22.0", 9.666, 10.081, 10.783, 11.133, 15.36, 15.752],
+    ["Project A shim, Node 22.14.0", 9.022, 9.347, 10.195, 10.508, 14.67, 15.034],
+    ["Project B shim, Node 24.22.0", 9.666, 10.081, 10.783, 11.133, 15.36, 15.752],
     ["mise hook-env, cold calculation (A)", null, null, null, null, 6.728, 7.008],
-    ["Resolve path — which node (mise: which)", 1.188, 1.215, 2.282, 2.407, 7.203, 7.579],
+    ["Resolve path: which node (mise: which)", 1.188, 1.215, 2.282, 2.407, 7.203, 7.579],
     ["List (mise: ls)", 1.213, 1.251, 2.536, 2.669, 7.445, 7.689],
     ["Version (--version)", 1.136, 1.182, 2.219, 2.4, 5.027, 5.249]
   ];
@@ -214,7 +210,6 @@
 
     if (kind === "wall" || kind === "cpu") {
       var rows = kind === "wall" ? WALL_ROWS : CPU_ROWS;
-      var unit = kind === "wall" ? "Wall ms (median / p95)" : "CPU ms (median / p95)";
       thead.innerHTML =
         "<tr>" +
           "<th>Workload</th>" +
@@ -234,7 +229,6 @@
           '<td class="num">' + pair(r[5], r[6]) + "</td>" +
         "</tr>";
       }).join("");
-      // sanity: unit unused, fine
     } else if (kind === "rss") {
       thead.innerHTML =
         "<tr>" +

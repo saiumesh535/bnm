@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>bnm — The tiny Node.js version manager</title>
-  <meta name="description" content="bnm is a Node.js-only version manager with Volta-compatible pins, opt-in activation, lazy provisioning, a Node-only Volta drop-in mode, and ~1.7 ms shim overhead. Written in Blood. 898 KB.">
+  <title>bnm: The tiny Node.js version manager</title>
+  <meta name="description" content="bnm is a Node.js version manager with Volta-compatible pins, opt-in activation, lazy provisioning, and a Node-only Volta drop-in. 898 KB binary written in Blood.">
   <meta name="theme-color" content="#08090c">
-  <meta property="og:title" content="bnm — The tiny Node.js version manager">
+  <meta property="og:title" content="bnm: The tiny Node.js version manager">
   <meta property="og:description" content="Volta-compatible Node pins, opt-in activation, direct-exec shims, and a Node-only Volta drop-in. 898 KB binary, 1.68 ms overhead, 2.1 MB RSS. Benchmarked against Volta and mise.">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -71,17 +71,18 @@
         <div class="hero-copy">
           <div class="eyebrow reveal">
             <span class="dot"></span>
-            Node.js-only version manager · written in Blood
+            Node.js version manager · written in Blood
           </div>
           <h1 class="reveal">
-            Node version management,<br>
-            <span class="grad">stripped to the metal.</span>
+            Manage Node.js versions.<br>
+            <span class="grad">Keep Volta's project pins.</span>
           </h1>
           <p class="lede reveal">
-            <strong>bnm</strong> installs, pins and switches Node.js runtimes with Volta-compatible
-            <code>volta.node</code> config, opt-in shell activation, lazy provisioning, and
-            direct-<code>exec</code> shims. The same binary also runs as a Node-only
-            <code>volta</code> drop-in. No package-manager opinions. No profile edits. No bloat.
+            <strong>bnm</strong> installs, pins, and switches Node.js runtimes. It reads
+            <code>volta.node</code> from <code>package.json</code>, activates per shell with
+            <code>eval</code>, and downloads pinned versions when a shim first runs. The same
+            binary runs as a Node-only <code>volta</code> drop-in. It does not manage npm, Yarn,
+            or pnpm, and it does not edit shell profiles.
           </p>
           <div class="hero-actions reveal" id="install">
             <div class="cmd" data-copy>
@@ -101,7 +102,7 @@
             <div class="term">
               <div class="term-bar">
                 <span class="tdot red"></span><span class="tdot yellow"></span><span class="tdot green"></span>
-                <span class="term-title">~/my-project — zsh</span>
+                <span class="term-title">~/my-project: zsh</span>
               </div>
               <div class="term-body">
                 <div class="line"><span class="p-user">$</span> <span class="c">bnm</span> install node@22</div>
@@ -118,7 +119,7 @@
                 <div class="line gap"><span class="cursor"></span></div>
               </div>
             </div>
-            <div class="term-chip chip-a">direct <code>exec</code> — real Node process</div>
+            <div class="term-chip chip-a">direct <code>exec</code>: real Node process</div>
             <div class="term-chip chip-b">no shell hook required</div>
           </div>
 
@@ -137,7 +138,7 @@
             </div>
             <div class="stat">
               <span class="stat-num">4.7<span>×</span></span>
-              <span class="stat-label">lower shim overhead than mise</span>
+              <span class="stat-label">lower shim overhead than mise shims</span>
             </div>
           </div>
         </div>
@@ -149,58 +150,58 @@
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">Features</span>
-          <h2>Everything you need to run Node.<br>Nothing you don't.</h2>
-          <p>bnm manages Node.js runtimes only — deliberately. Yarn, pnpm and npm versions stay your business.</p>
+          <h2>Node versions, pins, and shims.</h2>
+          <p>bnm manages Node.js runtimes. npm, Yarn, and pnpm versions stay yours.</p>
         </div>
 
         <div class="bento">
           <article class="card span-2 reveal">
             <div class="card-icon">◇</div>
             <h3>Volta-compatible project pins</h3>
-            <p>Reads <code>volta.node</code> from the nearest <code>package.json</code> outside <code>node_modules</code>, follows <code>volta.extends</code> chains, rejects cycles and malformed JSON, and lets nearer pins win. <code>bnm pin</code> writes the resolved exact version atomically while preserving every other byte of the manifest.</p>
+            <p>Reads <code>volta.node</code> from the nearest <code>package.json</code> outside <code>node_modules</code>, follows <code>volta.extends</code>, and rejects cycles, missing files, and bad JSON. <code>bnm pin</code> writes the exact version atomically and keeps the rest of the manifest intact.</p>
             <div class="mini-code">package.json → <span class="v">"volta"</span>: { <span class="v">"node"</span>: <span class="s">"22.14.0"</span> }</div>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">↯</div>
             <h3>Opt-in activation</h3>
-            <p><code>eval "$(bnm activate zsh)"</code> prepends the shim directory for that shell only; deactivation restores the saved PATH. The installer never touches <code>.zshrc</code>, <code>.bashrc</code>, or persistent PATH. Drop-in mode instead uses <code>$VOLTA_HOME/bin</code> shims directly.</p>
+            <p><code>eval "$(bnm activate zsh)"</code> adds shims to the current shell. <code>deactivate</code> restores the saved PATH. The installer never touches <code>.zshrc</code>, <code>.bashrc</code>, or persistent PATH. Drop-in mode uses <code>$VOLTA_HOME/bin</code> shims.</p>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">⇣</div>
             <h3>Lazy provisioning</h3>
-            <p>When a shim first runs in a project, bnm resolves the pin and downloads that exact version on demand — verified, locked, and cached. No upfront pre-install step.</p>
+            <p>The first shim run in a project resolves the pin and downloads that exact version. bnm verifies, locks, and caches it, so there is no pre-install step.</p>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">→</div>
             <h3>Real <code>exec</code> shims</h3>
-            <p>Exposed as <code>node</code>, <code>npm</code>, <code>npx</code>, and <code>corepack</code>. On macOS/Linux the shim replaces itself with the real Node binary, preserving argv, stdio, exit status and signals.</p>
+            <p>The shims expose <code>node</code>, <code>npm</code>, <code>npx</code>, and <code>corepack</code>. On macOS and Linux the shim replaces itself with the real Node binary and preserves argv, stdio, exit status, and signals.</p>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">⛨</div>
             <h3>Integrity by default</h3>
-            <p>Every download is checked against Node's published SHA-256 in <code>SHASUMS256.txt</code>, scanned for path traversal and escaping symlinks, extracted to staging, then atomically published.</p>
+            <p>bnm checks every download against Node's published SHA-256 in <code>SHASUMS256.txt</code>, scans for path traversal and escaping symlinks, extracts to staging, then moves it into place.</p>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">⇉</div>
             <h3>Concurrent-safe cache</h3>
-            <p>Per-version advisory locks serialize installs: six simultaneous first-run shims download once. A damaged installation is detected and repaired from a fresh verified download.</p>
+            <p>Per-version advisory locks serialize installs, so six simultaneous first-run shims download once. bnm detects a damaged install and repairs it with a fresh verified download.</p>
           </article>
 
           <article class="card reveal">
             <div class="card-icon">⌘</div>
             <h3>Shell completions</h3>
-            <p>Generated for zsh, bash, fish, PowerShell (<code>pwsh</code>) and elvish with <code>bnm completions [shell]</code>, branded for <code>bnm</code> or <code>volta</code>. Write to a file with <code>-o FILE</code>, overwrite with <code>-f</code>.</p>
+            <p>Generate completions for zsh, bash, fish, PowerShell (<code>pwsh</code>), and elvish with <code>bnm completions [shell]</code>. <code>-o FILE</code> writes them; <code>-f</code> overwrites. Output is branded for <code>bnm</code> or <code>volta</code>.</p>
           </article>
 
           <article class="card span-2 reveal">
             <div class="card-icon">⇄</div>
             <h3>Node-only Volta drop-in mode</h3>
-            <p>The same build is also shipped as <code>dist/volta</code>. Invoked as <code>volta</code>, it uses Volta CLI syntax, <code>VOLTA_HOME</code> (default <code>~/.volta</code>), <code>$VOLTA_HOME/bin</code> shims, <code>.volta/hooks.json</code>, and <code>volta run --env</code>. Package-manager commands are rejected with exit 2 — this is a Node-only replacement.</p>
+            <p><code>dist/volta</code> is the same binary. Run as <code>volta</code>, it uses Volta CLI syntax, <code>VOLTA_HOME</code> (default <code>~/.volta</code>), <code>$VOLTA_HOME/bin</code> shims, <code>.volta/hooks.json</code>, and <code>volta run --env</code>. Package-manager commands exit 2.</p>
             <div class="mini-code">volta pin node@22 · volta run --node 24 --env FOO=bar -- node -v</div>
           </article>
 
@@ -208,21 +209,21 @@
             <div class="card-icon">▤</div>
             <h3>Mirrors, hooks, clean downloads</h3>
             <div class="split">
-              <p>Global hooks in <code>$BNM_HOME/hooks.json</code> (or <code>$VOLTA_HOME/hooks.json</code>) and project hooks in <code>.bnm/hooks.json</code> / <code>.volta/hooks.json</code> customize <code>index</code>, <code>latest</code>, and <code>distro</code> URLs via <code>prefix</code>, <code>template</code>, or a <code>bin</code> script. Project hooks override global; <code>.volta</code> hooks are also discovered through <code>extends</code> chains.</p>
-              <p>Exact cached versions run offline; <code>fetch</code> warms the cache without changing defaults. Interactive downloads show a live colored progress bar; <code>NO_COLOR</code> keeps it plain, and non-TTY output stays clean. <code>SHASUMS256.txt</code> still comes from the normal mirror base.</p>
+              <p>Global hooks live in <code>$BNM_HOME/hooks.json</code>; project hooks in <code>.bnm/hooks.json</code>. Both set <code>index</code>, <code>latest</code>, and <code>distro</code> URLs through <code>prefix</code>, <code>template</code>, or a <code>bin</code> script. Project hooks win. Drop-in uses <code>$VOLTA_HOME/hooks.json</code> and <code>.volta/hooks.json</code>, including hooks reached through <code>extends</code> chains.</p>
+              <p>Exact cached versions run offline. <code>fetch</code> warms the cache without changing the default. Downloads show a progress bar on a terminal and stay quiet in pipes and CI. <code>SHASUMS256.txt</code> always comes from the mirror base.</p>
             </div>
           </article>
 
           <article class="card span-2 reveal">
             <div class="card-icon">✓</div>
-            <h3>Coexists with Volta — in normal mode</h3>
-            <p>As <code>bnm</code>, it uses its own <code>BNM_HOME</code> (default <code>~/.bnm</code>) and never reads or writes <code>VOLTA_HOME</code>, <code>~/.volta</code>, Volta shims, profiles or PATH entries. While a bnm shell is active, <code>node</code> resolves through bnm; another shell keeps its prior manager. Drop-in mode is opt-in by invoking the binary as <code>volta</code>.</p>
+            <h3>Coexists with Volta in normal mode</h3>
+            <p>As <code>bnm</code>, it keeps state in <code>BNM_HOME</code> (default <code>~/.bnm</code>) and does not read or write <code>VOLTA_HOME</code>, <code>~/.volta</code>, Volta shims, profiles, or PATH entries. Another shell keeps the manager it already had. Drop-in mode is opt-in by binary name.</p>
           </article>
 
           <article class="card span-2 reveal">
             <div class="card-icon">▶</div>
-            <h3>Overrides, env &amp; flags</h3>
-            <p><code>bnm run</code> and <code>volta run</code> accept <code>--node &lt;spec&gt;</code>, repeatable <code>--env NAME=value</code>, and the <code>--node=</code>/<code>--env=</code> forms without changing defaults or project files. <code>--verbose</code> turns on namespace debug diagnostics and <code>--quiet</code> sets error level; nested invocations inherit the level, and flags after <code>run --</code> pass to the child.</p>
+            <h3>Overrides, env, and flags</h3>
+            <p><code>bnm run</code> and <code>volta run</code> take <code>--node &lt;spec&gt;</code> and repeatable <code>--env NAME=value</code>, including the <code>--node=</code> and <code>--env=</code> forms, without changing defaults or project files. <code>--verbose</code> enables debug logs and <code>--quiet</code> sets error level. Nested calls inherit the level; flags after <code>run --</code> go to the child.</p>
             <div class="mini-code">bnm run --node 24 --env FOO=bar -- node -v</div>
           </article>
         </div>
@@ -234,24 +235,24 @@
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">How it works</span>
-          <h2>Resolution, then a clean hand-off.</h2>
-          <p>A tiny resolver picks one Node version. Then the shim gets out of the way.</p>
+          <h2>Resolve a version, then exec Node.</h2>
+          <p>A small resolver picks one Node version, and the shim becomes the real Node process.</p>
         </div>
         <div class="steps">
           <div class="step reveal">
             <span class="step-n">01</span>
             <h3>Resolve</h3>
-            <p>Selection precedence is strict: <code>bnm run --node &lt;spec&gt;</code> → nearest project pin → bnm default → clear error. bnm never silently falls back to an unrelated system Node.</p>
+            <p>Selection order is strict: <code>bnm run --node &lt;spec&gt;</code>, nearest project pin, default, then an error. bnm does not fall back to an unrelated system Node.</p>
           </div>
           <div class="step reveal">
             <span class="step-n">02</span>
             <h3>Ensure</h3>
-            <p>If the exact version is missing, bnm downloads the archive, verifies SHA-256, inspects archive members, extracts to staging, and atomically renames it into <code>nodes/&lt;version&gt;</code> under an advisory lock.</p>
+            <p>When the exact version is missing, bnm downloads the archive, verifies SHA-256, checks its members, extracts to staging, and renames it into <code>nodes/&lt;version&gt;</code> under an advisory lock.</p>
           </div>
           <div class="step reveal">
             <span class="step-n">03</span>
             <h3>Exec</h3>
-            <p>The shim replaces itself with the real Node binary (or runs Node's bundled npm/npx/Corepack entry with it) and puts that Node's <code>bin</code> first on the child PATH. The steady-state process is Node, not a wrapper.</p>
+            <p>The shim replaces itself with the real Node binary, or runs Node's bundled npm/npx/Corepack entry with it. The child PATH starts with that Node's <code>bin</code> directory.</p>
           </div>
         </div>
 
@@ -286,14 +287,14 @@
             <h4>Supported Node specs</h4>
             <ul class="ticks">
               <li>Omitted, <code>lts</code>, <code>latest</code></li>
-              <li>Exact <code>22.14.0</code> (straight to dist URL)</li>
-              <li>Partial <code>22</code>, <code>22.14</code>, wildcards <code>20.x</code></li>
-              <li>Full npm-style ranges: <code>^22</code>, <code>~22.5</code>, <code>&gt;=20 &lt;23</code>, <code>20 - 22</code>, <code>20 || 22</code></li>
-              <li>Explicit prereleases · platform availability checked</li>
+              <li>Exact <code>22.14.0</code> (fetched from the dist URL directly)</li>
+              <li>Partial <code>22</code>, <code>22.14</code>, and wildcards <code>20.x</code></li>
+              <li>npm-style ranges: <code>^22</code>, <code>~22.5</code>, <code>&gt;=20 &lt;23</code>, <code>20 - 22</code>, <code>20 || 22</code></li>
+              <li>Prereleases, with platform availability checked</li>
             </ul>
           </div>
           <div class="fact reveal">
-            <h4>Cache layout — <code>$BNM_HOME</code> or <code>$VOLTA_HOME</code></h4>
+            <h4>Cache layout: <code>$BNM_HOME</code> or <code>$VOLTA_HOME</code></h4>
             <pre class="tree">$BNM_HOME/              <span>(drop-in: $VOLTA_HOME)</span>
 ├── default              <span>selected default version</span>
 ├── index.json           <span>last successful Node index</span>
@@ -312,8 +313,8 @@
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">Volta drop-in mode</span>
-          <h2>Already use Volta's CLI? Run the same binary as <code>volta</code>.</h2>
-          <p><code>dist/volta</code> is byte-identical to <code>bnm</code>. Invoked as <code>volta</code>, it switches to a Node-only Volta namespace — useful for testing a replacement without rewriting your workflow.</p>
+          <h2>Run the same binary as <code>volta</code>.</h2>
+          <p><code>dist/volta</code> is byte-identical to <code>bnm</code>. When invoked as <code>volta</code>, it uses Volta's CLI and a Node-only namespace. Use it to test a replacement without rewriting your workflow.</p>
         </div>
         <div class="quickstart">
           <div class="code-card">
@@ -334,22 +335,22 @@ node --version
 scripts/volta-dropin-demo.sh</code></pre>
           </div>
           <div class="docs-card">
-            <h3>Drop-in, Node only</h3>
+            <h3>What the drop-in covers</h3>
             <ul class="ticks">
-              <li>Volta CLI syntax: <code>install</code>, <code>fetch</code>, <code>pin</code>, <code>uninstall</code>, <code>list</code>, <code>which</code>, <code>run</code>, completions</li>
-              <li><code>VOLTA_HOME</code> (or <code>~/.volta</code>) with nodes, default, and <code>$VOLTA_HOME/bin</code> shims; shims detect the namespace from their location</li>
-              <li><code>volta.node</code> pins and <code>extends</code>; hooks at <code>$VOLTA_HOME/hooks.json</code> and <code>.volta/hooks.json</code> with <code>index</code>, <code>latest</code>, and <code>distro</code>; <code>.volta</code> hooks follow <code>extends</code> chains</li>
-              <li><code>run --env NAME=value</code> (repeatable); <code>--verbose</code> sets debug and <code>--quiet</code> sets error level; npm-style ranges and all-five-shell completions</li>
-              <li>Package-manager commands exit 2 with a clear “Node.js only” message and create no shims</li>
-              <li>No <code>volta setup</code>, no shell-profile edits</li>
+              <li>Volta commands: <code>install</code>, <code>fetch</code>, <code>pin</code>, <code>uninstall</code>, <code>list</code>, <code>which</code>, <code>run</code>, completions.</li>
+              <li><code>VOLTA_HOME</code> (default <code>~/.volta</code>) holds nodes, the default marker, and <code>$VOLTA_HOME/bin</code> shims. Shims pick the namespace from their location.</li>
+              <li><code>volta.node</code> pins, <code>extends</code>, and hooks at <code>$VOLTA_HOME/hooks.json</code> or <code>.volta/hooks.json</code> (<code>index</code>, <code>latest</code>, <code>distro</code>). <code>.volta</code> hooks follow <code>extends</code> chains.</li>
+              <li><code>run --env NAME=value</code>, <code>--verbose</code>/<code>--quiet</code>, npm-style ranges, and completions for five shells.</li>
+              <li>Package-manager commands exit 2 with a “Node.js only” message and create no shims.</li>
+              <li>No <code>volta setup</code> and no shell-profile edits.</li>
             </ul>
           </div>
         </div>
         <div class="callout warn dropin-warn">
           <div class="callout-icon">!</div>
           <div>
-            <h4>Isolate <code>VOLTA_HOME</code> before trying it</h4>
-            <p>Invoking <code>dist/volta</code> with no <code>VOLTA_HOME</code> set defaults to <code>~/.volta</code>, exactly like Volta, and can use or replace shims in your real Volta home. Always set an isolated <code>VOLTA_HOME</code> and PATH until you intend to replace Volta.</p>
+            <h4>Set an isolated <code>VOLTA_HOME</code> first</h4>
+            <p>If <code>VOLTA_HOME</code> is unset, <code>dist/volta</code> defaults to <code>~/.volta</code>, like Volta itself, and can read or replace shims in your real Volta home. Set <code>VOLTA_HOME</code> and PATH to temporary directories until you intend to replace Volta.</p>
           </div>
         </div>
       </div>
@@ -360,7 +361,7 @@ scripts/volta-dropin-demo.sh</code></pre>
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">Benchmarks</span>
-          <h2>Smaller, faster, lighter.<br>Measured against Volta and mise.</h2>
+          <h2>Measured against Volta and mise.</h2>
           <p>Three-way run on the same Apple M4 host with real Node 22.14.0 and 24.22.0. Warm caches, 40 runs per workload, median values.</p>
         </div>
 
@@ -393,27 +394,27 @@ scripts/volta-dropin-demo.sh</code></pre>
           <div class="insight-grid">
             <div class="insight reveal">
               <span class="insight-num">4.7×</span>
-              <p>lower added shim wall time than mise's shims — <b>1.68 ms</b> vs <b>7.82 ms</b></p>
+              <p>lower added shim wall time than mise's shims: <b>1.68 ms</b> vs <b>7.82 ms</b></p>
             </div>
             <div class="insight reveal">
               <span class="insight-num">6×</span>
-              <p>lower added shim CPU than mise — <b>1.14 ms</b> vs <b>6.79 ms</b></p>
+              <p>lower added shim CPU than mise: <b>1.14 ms</b> vs <b>6.79 ms</b></p>
             </div>
             <div class="insight reveal">
               <span class="insight-num">3.5–3.8×</span>
-              <p>less peak manager RSS than Volta — <b>2.1 MB</b> vs <b>7.5 MB</b></p>
+              <p>less peak manager RSS than Volta: <b>2.1 MB</b> vs <b>7.5 MB</b></p>
             </div>
             <div class="insight reveal">
               <span class="insight-num">9×</span>
-              <p>less peak manager RSS than mise — <b>2.1 MB</b> vs <b>19.4–19.7 MB</b></p>
+              <p>less peak manager RSS than mise: <b>2.1 MB</b> vs <b>19.4–19.7 MB</b></p>
             </div>
             <div class="insight reveal">
               <span class="insight-num">25×</span>
-              <p>smaller than Volta's CLI + shim binaries combined — <b>0.90 MB</b> vs <b>22.3 MB</b></p>
+              <p>smaller than Volta's CLI + shim binaries combined: <b>0.90 MB</b> vs <b>22.3 MB</b></p>
             </div>
             <div class="insight reveal">
               <span class="insight-num">196×</span>
-              <p>smaller than the mise binary — <b>0.90 MB</b> vs <b>176 MB</b></p>
+              <p>smaller than the mise binary: <b>0.90 MB</b> vs <b>176 MB</b></p>
             </div>
           </div>
         </div>
@@ -442,12 +443,12 @@ scripts/volta-dropin-demo.sh</code></pre>
         <div class="callout warn reveal">
           <div class="callout-icon">i</div>
           <div>
-            <h4>About mise's two activation modes</h4>
-            <p>With <code>mise activate</code> (default hook mode), mise does not wrap each <code>node</code> call: it runs <code>mise hook-env</code> on directory/prompt changes, costing <b>8.33 ms wall / 6.73 ms CPU / 20.3 MB RSS</b> per cold calculation, after which <code>node</code> is the real binary at the direct-Node baseline. The shims comparison above is the like-for-like per-invocation wrapping model. bnm and Volta need no hook-env step. mise is a general multi-tool manager; its larger footprint reflects its broader scope, not a defect.</p>
+            <h4>mise has two activation modes</h4>
+            <p>With <code>mise activate</code>, mise does not wrap each <code>node</code> call. It runs <code>mise hook-env</code> when the directory or prompt changes, which costs <b>8.33 ms wall / 6.73 ms CPU / 20.3 MB RSS</b> per cold calculation; after that, <code>node</code> runs the real binary at the direct-Node baseline. The shim comparison above uses mise's per-invocation wrapping mode. bnm and Volta need no hook-env step. mise manages many tools, so its footprint reflects a broader scope.</p>
           </div>
         </div>
 
-        <p class="fineprint">Measurements are from one macOS arm64 host, two pinned Node versions, warm caches. CPU is user+system from <code>getrusage(RUSAGE_CHILDREN)</code>; memory is peak RSS of manager-only commands. Timing/CPU/RSS were captured on the 866 KB benchmark build; the size chart and comparison use the current 898 KB release. Figures are observations, not universal guarantees. Reproduce with <code>MISE=/path/to/mise python3 benchmarks/three_way.py</code>.</p>
+        <p class="fineprint">Measurements are from one macOS arm64 host, two pinned Node versions, warm caches. CPU is user+system from <code>getrusage(RUSAGE_CHILDREN)</code>; memory is peak RSS of manager-only commands. Timing, CPU, and RSS were captured on the 866 KB benchmark build; the size chart and comparison use the current 898 KB release. Figures are observations, not universal guarantees. Reproduce with <code>MISE=/path/to/mise python3 benchmarks/three_way.py</code>.</p>
       </div>
     </section>
 
@@ -456,8 +457,8 @@ scripts/volta-dropin-demo.sh</code></pre>
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">Compare</span>
-          <h2>How bnm stacks up.</h2>
-          <p>Same Node versions, same host. bnm trades breadth for a sharp, tiny, Node-only tool.</p>
+          <h2>bnm, Volta, and mise.</h2>
+          <p>Same Node versions and host. bnm manages Node.js runtimes and nothing else.</p>
         </div>
         <div class="table-scroll compare-wrap reveal">
           <table class="compare">
@@ -470,11 +471,11 @@ scripts/volta-dropin-demo.sh</code></pre>
               </tr>
             </thead>
             <tbody>
-              <tr><th>Scope</th><td class="hl">Node.js only — normal mode + Node-only Volta drop-in</td><td>Node + package-manager versions</td><td>Multi-language runtime manager</td></tr>
+              <tr><th>Scope</th><td class="hl">Node.js only (normal mode + Node-only Volta drop-in)</td><td>Node + package-manager versions</td><td>Multi-language runtime manager</td></tr>
               <tr><th>Project pin format</th><td class="hl"><code>volta.node</code> in <code>package.json</code> (both modes)</td><td><code>volta.node</code> in <code>package.json</code></td><td><code>.mise.toml</code></td></tr>
               <tr><th>Volta <code>extends</code> chains</th><td class="hl">Yes, with cycle &amp; malformed-JSON checks</td><td>Yes</td><td>n/a</td></tr>
               <tr><th>Activation model</th><td class="hl">Opt-in per shell via <code>eval</code>; drop-in uses <code>$VOLTA_HOME/bin</code> shims</td><td>Persistent shims</td><td>Shell hooks (default) or shims</td></tr>
-              <tr><th>Volta CLI drop-in (Node only)</th><td class="hl">Yes — <code>dist/volta</code>, <code>VOLTA_HOME</code>, <code>.volta</code> hooks; package managers rejected</td><td>Native (full, including package managers)</td><td>No</td></tr>
+              <tr><th>Volta CLI drop-in (Node only)</th><td class="hl">Yes: <code>dist/volta</code>, <code>VOLTA_HOME</code>, <code>.volta</code> hooks; package managers rejected</td><td>Native (full, including package managers)</td><td>No</td></tr>
               <tr><th>Node mirror hooks</th><td class="hl"><code>index</code>, <code>latest</code>, <code>distro</code> via <code>prefix</code>/<code>template</code>/<code>bin</code></td><td>Node hooks</td><td>—</td></tr>
               <tr><th>Touches shell profiles / PATH persistently</th><td class="hl">Never edits profiles or persistent PATH</td><td>Setup edits profile</td><td>Setup edits profile</td></tr>
               <tr><th>Lazy provisioning on first use</th><td class="hl">Yes</td><td>Yes</td><td>Yes</td></tr>
@@ -486,7 +487,7 @@ scripts/volta-dropin-demo.sh</code></pre>
               <tr><th>CLI binary footprint</th><td class="hl"><b>898 KB</b></td><td>11.9 MB CLI + 10.4 MB shim</td><td>176.0 MB</td></tr>
               <tr><th>Coexists with an existing Volta install</th><td class="hl">Yes in normal mode; drop-in is opt-in by binary name</td><td>—</td><td>Yes, separate state</td></tr>
               <tr><th>Platforms</th><td class="hl">macOS arm64 prototype</td><td>macOS, Linux, Windows</td><td>macOS, Linux, Windows</td></tr>
-              <tr><th>Implementation</th><td class="hl">Written in Blood — one 898 KB binary, shipped as <code>bnm</code> and <code>volta</code></td><td>—</td><td>—</td></tr>
+              <tr><th>Implementation</th><td class="hl">One 898 KB binary, shipped as <code>bnm</code> and <code>volta</code>, written in Blood</td><td>—</td><td>—</td></tr>
             </tbody>
           </table>
         </div>
@@ -494,14 +495,14 @@ scripts/volta-dropin-demo.sh</code></pre>
           <div class="scope-card reveal">
             <h4>What bnm manages</h4>
             <ul class="ticks">
-              <li>Node.js runtime install, fetch, pin, list, which, run, uninstall — as <code>bnm</code> or the Node-only <code>volta</code> drop-in</li>
+              <li>Node.js runtime install, fetch, pin, list, which, run, uninstall as <code>bnm</code> or the Node-only <code>volta</code> drop-in</li>
               <li>Pin discovery: nearest non-<code>node_modules</code> <code>package.json</code>, <code>volta.node</code>, <code>volta.extends</code></li>
               <li>Node's bundled <code>npm</code>, <code>npx</code>, and <code>corepack</code> exposed from the selected distribution</li>
               <li>Project/global Node hooks (<code>index</code>, <code>latest</code>, <code>distro</code>), SHA-256 verification, atomic cache, <code>run --env</code></li>
             </ul>
           </div>
           <div class="scope-card reveal">
-            <h4>Deliberately excluded</h4>
+            <h4>Not included</h4>
             <ul class="crosses">
               <li>npm, Yarn or pnpm version management, pins, or shims (rejected with exit 2 in drop-in)</li>
               <li>Global package management, <code>.npmrc</code>, package-manager hooks</li>
@@ -518,7 +519,7 @@ scripts/volta-dropin-demo.sh</code></pre>
       <div class="wrap">
         <div class="section-head">
           <span class="kicker">Commands</span>
-          <h2>A small, predictable CLI.</h2>
+          <h2>Commands and exit codes.</h2>
           <p>All commands are also available under <code>volta</code> in drop-in mode. Exit codes: <code>0</code> success · <code>2</code> usage error · <code>1</code> other failures.</p>
         </div>
         <div class="table-scroll reveal">
@@ -566,7 +567,7 @@ eval "$(bnm deactivate zsh)"
 bnm run --node 24 --env FOO=bar -- node -v</code></pre>
           </div>
           <div class="code-card reveal">
-            <div class="code-head"><span>Hooks — <code>.bnm/hooks.json</code> or <code>.volta/hooks.json</code></span></div>
+            <div class="code-head"><span>Hooks: <code>.bnm/hooks.json</code> or <code>.volta/hooks.json</code></span></div>
 <pre><code><span class="p">{</span>
   <span class="v">"node"</span><span class="p">:</span> <span class="p">{</span>
     <span class="v">"index"</span><span class="p">:</span> <span class="p">{</span>
@@ -580,7 +581,7 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
     <span class="p">}</span>
   <span class="p">}</span>
 <span class="p">}</span></code></pre>
-            <p class="code-note">Each action uses exactly one of <code>prefix</code>, <code>template</code>, or <code>bin</code>. <code>index</code>, <code>latest</code>, and <code>distro</code> are supported; <code>latest</code> resolves its own index URL. Project hooks override global hooks; <code>.volta</code> hooks follow <code>extends</code> chains, while <code>.bnm</code> hooks walk up from the current directory. <code>SHASUMS256.txt</code> still comes from the normal mirror base.</p>
+            <p class="code-note">Each action uses exactly one of <code>prefix</code>, <code>template</code>, or <code>bin</code>. Supported actions are <code>index</code>, <code>latest</code>, and <code>distro</code>; <code>latest</code> resolves its own index URL. Project hooks override global hooks. <code>.volta</code> hooks follow <code>extends</code> chains; <code>.bnm</code> hooks walk up from the current directory. <code>SHASUMS256.txt</code> comes from the normal mirror base.</p>
           </div>
         </div>
       </div>
@@ -614,12 +615,12 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
           <div class="docs-card reveal">
             <h3>Selection precedence &amp; project lookup</h3>
             <ol class="precedence">
-              <li><code>run --node &lt;spec&gt;</code> — one-off override</li>
+              <li><code>run --node &lt;spec&gt;</code>: one-off override</li>
               <li><code>volta.node</code> in the nearest project configuration</li>
               <li>The default (<code>$BNM_HOME/default</code>, or <code>$VOLTA_HOME/default</code> in drop-in)</li>
-              <li>A clear error — no silent fallback to system Node</li>
+              <li>A clear error, with no silent fallback to system Node</li>
             </ol>
-            <p>Lookup walks upward to the nearest <code>package.json</code> not inside <code>node_modules</code>. If it has <code>volta.node</code>, it wins; otherwise bnm follows <code>volta.extends</code>, accepts <code>volta.node</code> or root-level <code>node</code> in shared configs, and rejects cycles, missing files and malformed JSON. Matching Volta 2.0.2, a nearer <code>package.json</code> without a <code>volta</code> section stops the search. Drop-in mode uses the same rules.</p>
+            <p>Lookup walks upward to the nearest <code>package.json</code> outside <code>node_modules</code>. A <code>volta.node</code> pin wins; otherwise bnm follows <code>volta.extends</code> and accepts <code>volta.node</code> or root-level <code>node</code> in shared configs. Cycles, missing files, and malformed JSON fail. Matching Volta 2.0.2, a nearer <code>package.json</code> with no <code>volta</code> section stops the search. Drop-in mode uses the same rules.</p>
           </div>
 
           <div class="docs-card reveal">
@@ -637,9 +638,9 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
 
           <div class="docs-card reveal">
             <h3>Project status</h3>
-            <div class="status-row"><span class="pill ok">Supported</span><span>macOS arm64: full bnm mode plus Node-only <code>volta</code> drop-in — install/fetch/uninstall/pin/list/which/run, npm-style ranges, lazy provisioning, zsh/bash/fish activation, all-five-shell completions, Volta pins &amp; extends, <code>extends</code>-chain <code>.volta</code> hooks, real verbose/quiet, integrity, concurrency, cache repair</span></div>
-            <div class="status-row"><span class="pill warn">Planned</span><span>Linux x86-64/arm64 and Windows parity (Linux mappings exist in code but have not been run; Windows is not implemented). Fish runtime activation is unverified (generator tested), and automatic shell-profile/PATH setup is intentionally not implemented.</span></div>
-            <div class="status-row"><span class="pill muted">Tested</span><span>18 Blood unit tests · 20 black-box e2e fixture tests · 8 differential checks vs Volta 2.0.2 · live macOS smoke · installer smoke · isolated drop-in demo</span></div>
+            <div class="status-row"><span class="pill ok">Supported</span><span>macOS arm64: bnm mode and the Node-only <code>volta</code> drop-in, including install/fetch/uninstall/pin/list/which/run, npm-style ranges, lazy provisioning, zsh/bash activation, fish activation code, completions for five shells, Volta pins and <code>extends</code>, <code>.volta</code> hooks through <code>extends</code> chains, <code>--verbose</code>/<code>--quiet</code>, integrity checks, concurrent installs, and cache repair</span></div>
+            <div class="status-row"><span class="pill warn">Planned</span><span>Linux x86-64/arm64 and Windows (Linux mappings exist in code but have not been run; Windows is not implemented). Fish runtime activation is unverified; the generator is tested. bnm does not set up shell profiles or PATH.</span></div>
+            <div class="status-row"><span class="pill muted">Tested</span><span>18 Blood unit tests · 20 black-box fixture tests · 8 differential checks vs Volta 2.0.2 · live macOS smoke · installer smoke · isolated drop-in demo</span></div>
             <p class="fineprint left">Status: macOS arm64 prototype. Blood is pre-1.0 and its TLS/crypto are unaudited; do not treat this as a production security boundary yet. Drop-in mode never runs <code>volta setup</code> and never edits shell profiles.</p>
           </div>
         </div>
@@ -650,8 +651,8 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
     <section class="cta">
       <div class="wrap cta-inner reveal">
         <div>
-          <h2>Give your shell a smaller Node manager.</h2>
-          <p>One 898 KB binary. Opt-in activation. Volta-compatible pins. Optional Node-only Volta drop-in. Nothing else touched.</p>
+          <h2>Install bnm.</h2>
+          <p>It manages Node.js versions, writes Volta-compatible pins, and activates per shell. The installer copies one 898 KB binary and edits nothing else.</p>
         </div>
         <div class="cta-cmds">
           <div class="cmd" data-copy>

@@ -2,7 +2,7 @@
 
 Date: 2026-12-29. Target comparison: Volta 2.0.2. Platform measured: macOS 26.6.2, Apple M4 (arm64). Compiler: Blood 0.0.26.
 
-Release artifact: `dist/bnm-macos-arm64` and identical `dist/volta` (898 KB), SHA-256 `b7cf13252a3e0613836fc7044ffab31d3b2e3ad70a6161a9b3b7ab112c66da01`.
+Release artifact: `dist/bnm-macos-arm64` and identical `dist/volta` (898 KB), SHA-256 `3e450db786e167ef559980693cf1e9229f1980bf1715fd06adf80ce0a277dd0a`.
 
 ## Status summary
 
@@ -58,7 +58,7 @@ It does **not** manage package managers. Yarn, pnpm, and npm version management,
 - **External tools.** Transport, extraction, and checksums use macOS `curl`, `tar`, and `shasum`.
 - **PATH snapshot.** Deactivation restores the PATH saved at activation. PATH edits made while the shell is active are discarded when restarted/deactivated. CLI binary directory management is left to the user; the installer prints instructions and edits nothing.
 - **Security status.** Blood is pre-1.0 and its TLS/crypto are unaudited. Downloads use HTTPS via the system curl, SHA-256 verification, archive member checks, and atomic publication, but this prototype should not be treated as a hardened supply-chain product yet.
-- **No Volta-compatible CLI/home.** The project deliberately uses `bnm` and `BNM_HOME`; only project `volta.node`/`extends` compatibility is shared with Volta.
+- **Separate normal-mode home.** Normal `bnm` mode uses `BNM_HOME`; the opt-in Node-only `volta` drop-in uses `VOLTA_HOME` and Volta CLI syntax.
 
 ## Test results
 

@@ -3,7 +3,7 @@ namespace bnm
 const BNM_VERSION: str = "0.1.0"
 
 fn main_help() -> str {
-    "bnm — Node.js version manager\n\nUsage:\n  bnm install [node[@version] ...]\n  bnm fetch node[@version] ...\n  bnm uninstall node\n  bnm pin node[@version]\n  bnm list [node|all]\n  bnm which <node|npm|npx|corepack>\n  bnm run [--node <version>] -- <command> [args...]\n  bnm activate [zsh|bash|fish]\n  bnm deactivate [zsh|bash|fish]\n  bnm completions [zsh|bash|fish] [-o FILE] [-f]\n  bnm help [command]\n  bnm --version\n\nThe tool owns only $$BNM_HOME (default ~/.bnm) and never edits shell profiles.\nProject pins are stored as volta.node in package.json.\n"
+    "bnm — Node.js version manager\n\nUsage:\n  bnm install [node[@version] ...]\n  bnm fetch node[@version] ...\n  bnm uninstall node\n  bnm pin node[@version]\n  bnm list [node|all]\n  bnm which <node|npm|npx|corepack>\n  bnm run [--node <version>] [--env NAME=value]... [--] <command> [args...]\n  bnm activate [zsh|bash|fish]\n  bnm deactivate [zsh|bash|fish]\n  bnm completions [zsh|bash|fish|powershell|elvish] [-o FILE] [-f]\n  bnm help [command]\n  bnm --version\n\nThe tool owns only $$BNM_HOME (default ~/.bnm) and never edits shell profiles.\nProject pins are stored as volta.node in package.json.\n"
 }
 
 fn command_help(cmd: str) -> str {
@@ -14,11 +14,11 @@ fn command_help(cmd: str) -> str {
         "pin" => "Usage: bnm pin node[@version]\n\nResolves and installs the version, then writes the exact version to\nvolta.node in the closest package.json. A missing version means latest LTS.\nOther volta fields are preserved untouched.\n",
         "list" => "Usage: bnm list [node|all]\n\nLists installed Node versions, the default, and the project pin applying in\nthe current directory.\n",
         "which" => "Usage: bnm which <node|npm|npx|corepack>\n\nPrints the real executable selected for the current directory. This command\ndoes not download anything.\n",
-        "run" => "Usage: bnm run [--node <version>] [--] <command> [args...]\n\nRuns a command with a temporary Node selection. The selected Node's bin\ndirectory comes first on PATH. Defaults and project files are not changed.\n",
+        "run" => "Usage: bnm run [--node <version>] [--env NAME=value]... [--] <command> [args...]\n\nRuns a command with a temporary Node selection and optional environment\nvariables. --node=<version> and --env=NAME=value are also accepted. The selected\nNode's bin directory comes first on PATH. Defaults and project files are not\nchanged.\n",
         "activate" => "Usage: bnm activate [zsh|bash|fish]\n\nPrints shell code that puts bnm's shim directory first in the current shell.\nUse it with eval:  eval \"$(bnm activate zsh)\"\nNo profile or persistent PATH entry is edited.\n",
         "deactivate" => "Usage: bnm deactivate [zsh|bash|fish]\n\nPrints shell code that restores PATH from the matching activation.\nUse it with eval:  eval \"$(bnm deactivate zsh)\"\n",
         "help" => "Usage: bnm help [command]\n\nShows general help or help for one command.\n",
-        "completions" => "Usage: bnm completions [zsh|bash|fish] [-o FILE] [-f]\n\nPrints shell completions, or writes them to FILE with -o/--output. Existing files\nare not replaced unless -f/--force is given. Without a shell argument, SHELL is used.\n",
+        "completions" => "Usage: bnm completions [zsh|bash|fish|powershell|elvish] [-o FILE] [-f]\n\nPrints shell completions, or writes them to FILE with -o/--output. pwsh is\naccepted for powershell. Existing files are not replaced unless -f/--force is\ngiven. Without a shell argument, SHELL is used.\n",
         _ => "",
     }
 }
