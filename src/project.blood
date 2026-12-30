@@ -1,0 +1,342 @@
+namespace bnm
+
+/// A Node pin found by walking project configuration, with the manifest that supplied it.
+pub struct ProjectPin {
+    pub version: Option<str>,
+    pub source: Option<str>,
+    pub manifest: Option<str>,
+}
+
+fn skip_ws(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { i += 1u64 } else { break }
+    }
+    i
+}
+
+fn string_end(text: str, at: u64) -> Option<u64> {
+    if at >= text.len() || text.byte(at) != 34u8 { return Option.None }
+    let i = at + 1u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 92u8 {
+            i += 2u64
+            continue
+        }
+        if b == 34u8 { return Option.Some(i + 1u64) }
+        i += 1u64
+    }
+    Option.None
+}
+
+/// Returns the byte just past the JSON value beginning at `at` (whitespace allowed).
+pub fn json_value_end(text: str, at: u64) -> Option<u64> {
+    let i = skip_ws(text, at)
+    if i >= text.len() { return Option.None }
+    let b = text.byte(i)
+    if b == 34u8 { return string_end(text, i) }
+    if b == 123u8 || b == 91u8 {
+        let depth = 0u64
+        let j = i
+        while j < text.len() {
+            let c = text.byte(j)
+            if c == 34u8 {
+                match string_end(text, j) {
+                    Option.Some(e) => { j = e; continue },
+                    Option.None => return Option.None,
+                }
+            }
+            if c == 123u8 || c == 91u8 { depth += 1u64 }
+            if c == 125u8 || c == 93u8 {
+                if depth == 0u64 { return Option.None }
+                depth -= 1u64
+                if depth == 0u64 { return Option.Some(j + 1u64) }
+            }
+            j += 1u64
+        }
+        return Option.None
+    }
+    let j = i
+    while j < text.len() {
+        let c = text.byte(j)
+        if c == 44u8 || c == 125u8 || c == 93u8 || c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 {
+            return Option.Some(j)
+        }
+        j += 1u64
+    }
+    Option.Some(j)
+}
+
+/// Finds a direct member of the JSON object spanning `[obj_start, obj_end)`.
+/// Returned offsets delimit the member value, not its key.
+pub fn json_member(text: str, obj_start: u64, obj_end: u64, key: str) -> Option<(u64, u64)> {
+    if obj_start >= text.len() || text.byte(obj_start) != 123u8 { return Option.None }
+    let i = skip_ws(text, obj_start + 1u64)
+    while i < obj_end && i < text.len() {
+        let b = text.byte(i)
+        if b == 125u8 { return Option.None }
+        if b == 44u8 { i = skip_ws(text, i + 1u64); continue }
+        if b != 34u8 { return Option.None }
+        let ke = match string_end(text, i) { Option.Some(e) => e, Option.None => return Option.None }
+        let name = text[i + 1u64..ke - 1u64]
+        i = skip_ws(text, ke)
+        if i >= text.len() || text.byte(i) != 58u8 { return Option.None }
+        let vs = skip_ws(text, i + 1u64)
+        let ve = match json_value_end(text, vs) { Option.Some(e) => e, Option.None => return Option.None }
+        if name == key { return Option.Some((vs, ve)) }
+        i = skip_ws(text, ve)
+    }
+    Option.None
+}
+
+fn json_is_valid(text: str) -> bool {
+    let raw: Vec<u8> = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(raw.view_of())
+    try {
+        match std.json.Cursor.kind(c)? {
+            std.json.Kind.Object => { let _ = std.json.Cursor.opt_field(c, "__bnm_validate__")?; true },
+            std.json.Kind.Array => {
+                let it = c
+                loop {
+                    match std.json.Cursor.next_elem(mut it)? {
+                        Option.Some(_) => continue,
+                        Option.None => break,
+                    }
+                }
+                true
+            },
+            _ => true,
+        }
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+}
+
+fn json_string_value(text: str, span: (u64, u64)) -> Option<str> {
+    let s = span.0
+    let e = span.1
+    if e <= s + 1u64 || text.byte(s) != 34u8 || text.byte(e - 1u64) != 34u8 { return Option.None }
+    Option.Some(text[s + 1u64..e - 1u64].clone())
+}
+
+fn root_object(text: str) -> Option<(u64, u64)> {
+    if !json_is_valid(text) { return Option.None }
+    let s = skip_ws(text, 0u64)
+    if s >= text.len() || text.byte(s) != 123u8 { return Option.None }
+    let e = json_value_end(text, s)?
+    Option.Some((s, e))
+}
+
+/// Extracts the `volta.node` pin from manifest text. When `allow_root_node` is true
+/// (used for shared config files named by `extends`), a root-level `"node"` is accepted.
+pub fn manifest_node_pin(text: str, allow_root_node: bool) -> Option<str> {
+    let root = root_object(text)?
+    if json_member(text, root.0, root.1, "volta") is Option.Some((vs, ve)) {
+        if vs < text.len() && text.byte(vs) == 123u8 {
+            let sec_end = json_value_end(text, vs)?
+            if json_member(text, vs, sec_end, "node") is Option.Some((ns, ne)) {
+                return json_string_value(text, (ns, ne))
+            }
+        }
+    }
+    if allow_root_node {
+        if json_member(text, root.0, root.1, "node") is Option.Some((ns, ne)) {
+            return json_string_value(text, (ns, ne))
+        }
+    }
+    Option.None
+}
+
+fn manifest_extends(text: str) -> Option<str> fails { Fail } {
+    if !json_is_valid(text) { fail Fail.Message("invalid JSON in project manifest") }
+    let root = match root_object(text) { Option.Some(r) => r, Option.None => return Option.None }
+    let (vs, ve) = match json_member(text, root.0, root.1, "volta") { Option.Some(x) => x, Option.None => return Option.None }
+    if vs >= text.len() || text.byte(vs) != 123u8 { return Option.None }
+    let sec_end = match json_value_end(text, vs) { Option.Some(e) => e, Option.None => return Option.None }
+    match json_member(text, vs, sec_end, "extends") {
+        Option.Some((es, ee)) => match json_string_value(text, (es, ee)) {
+            Option.Some(s) => Option.Some(s),
+            Option.None => fail Fail.Message("volta.extends must be a string path"),
+        },
+        Option.None => Option.None,
+    }
+}
+
+fn resolve_extends_path(manifest: str, target: str) -> str {
+    if target.starts_with("/") { return std.path.normalize(target) }
+    match parent_dir(manifest) {
+        Option.Some(dir) => std.path.join(dir, target),
+        Option.None => target.clone(),
+    }
+}
+
+pub fn manifest_is_valid(text: str) -> bool {
+    json_is_valid(text)
+}
+
+fn load_chain(manifest: str, allow_root_node: bool, visited: Vec<str>) -> Option<str> needs { std.sys.Fs } fails { Fail } {
+    let text = fs_read_text(manifest)?
+    if !json_is_valid(text) { fail Fail.Message("invalid JSON in $manifest") }
+    if manifest_node_pin(text, allow_root_node) is Option.Some(v) {
+        // A nearer pin wins; no need to read lower levels for Node.
+        return Option.Some(v)
+    }
+    let ext = match manifest_extends(text)? { Option.Some(e) => e, Option.None => return Option.None }
+    let next = std.path.normalize(resolve_extends_path(manifest, ext))
+    if visited.contains(next) {
+        fail Fail.Message("cycle in volta.extends at $next")
+    }
+    if !fs_exists(next) {
+        fail Fail.Message("volta.extends points to a missing file: $next")
+    }
+    let seen = visited.clone()
+    seen.push(next.clone())
+    load_chain(next, true, seen)?
+}
+
+/// Starts at `start` and finds the nearest package.json outside node_modules, then follows
+/// its `volta.extends` chain. A nearer Node pin wins.
+pub fn find_project_pin(start: str) -> ProjectPin needs { std.sys.Fs } fails { Fail } {
+    let dir = std.path.normalize(start)
+    loop {
+        let candidate = std.path.join(dir, "package.json")
+        if fs_exists(candidate) && !dir.contains("/node_modules/") && !dir.ends_with("/node_modules") {
+            let text = fs_read_text(candidate)?
+            // Shared seed: the starting manifest itself only accepts volta.node.
+            if !json_is_valid(text) { fail Fail.Message("invalid JSON in $candidate") }
+            if manifest_node_pin(text, false) is Option.Some(v) {
+                return ProjectPin { version: Option.Some(v), source: Option.Some(candidate.clone()), manifest: Option.Some(candidate) }
+            }
+            let ext = match manifest_extends(text)? { Option.Some(e) => e, Option.None => return ProjectPin { version: Option.None, source: Option.None, manifest: Option.Some(candidate) } }
+            let next = std.path.normalize(resolve_extends_path(candidate, ext))
+            let seen = Vec.new<str>()
+            seen.push(candidate.clone())
+            if seen.contains(next) { fail Fail.Message("cycle in volta.extends at $next") }
+            if !fs_exists(next) { fail Fail.Message("volta.extends points to a missing file: $next") }
+            let chain = Vec.new<str>()
+            chain.push(next.clone())
+            if load_chain(next, true, chain)? is Option.Some(v) {
+                return ProjectPin { version: Option.Some(v), source: Option.Some(next.clone()), manifest: Option.Some(candidate) }
+            }
+            return ProjectPin { version: Option.None, source: Option.None, manifest: Option.Some(candidate) }
+        }
+        dir = match parent_dir(dir) { Option.Some(p) => p, Option.None => return ProjectPin { version: Option.None, source: Option.None, manifest: Option.None } }
+    }
+    ProjectPin { version: Option.None, source: Option.None, manifest: Option.None }
+}
+
+/// Returns manifest text with `volta.node` set to `version`, preserving all other content.
+pub fn set_manifest_node_pin(text: str, version: str) -> str fails { Fail } {
+    let root = match root_object(text) {
+        Option.Some(r) => r,
+        Option.None => fail Fail.Message("invalid package.json"),
+    }
+    let out = ""
+    if json_member(text, root.0, root.1, "volta") is Option.Some((vs, ve)) {
+        if vs >= text.len() || text.byte(vs) != 123u8 {
+            fail Fail.Message("package.json volta section must be an object")
+        }
+        let sec_end = match json_value_end(text, vs) { Option.Some(e) => e, Option.None => fail Fail.Message("invalid package.json") }
+        if json_member(text, vs, sec_end, "node") is Option.Some((ns, ne)) {
+            out.push(text[0u64..ns])
+            out.push("\"")
+            out.push(version)
+            out.push("\"")
+            out.push(text[ne..text.len()])
+            return out
+        }
+        let after_brace = skip_ws(text, vs + 1u64)
+        let empty = after_brace < sec_end && text.byte(after_brace) == 125u8
+        out.push(text[0u64..vs + 1u64])
+        out.push("\"node\": \"")
+        out.push(version)
+        out.push("\"")
+        if !empty { out.push(", ") }
+        out.push(text[vs + 1u64..text.len()])
+        return out
+    }
+
+    // No volta section: insert one before the root object's closing brace.
+    let close = root.1 - 1u64
+    while close > root.0 && (text.byte(close - 1u64) == 32u8 || text.byte(close - 1u64) == 9u8 || text.byte(close - 1u64) == 10u8 || text.byte(close - 1u64) == 13u8) {
+        close -= 1u64
+    }
+    let content_start = skip_ws(text, root.0 + 1u64)
+    let root_empty = content_start < root.1 && text.byte(content_start) == 125u8
+    out.push(text[0u64..close])
+    if !root_empty { out.push(",") }
+    out.push("\n  \"volta\": {\n    \"node\": \"")
+    out.push(version)
+    out.push("\"\n  }\n")
+    out.push(text[close..text.len()])
+    out
+}
+
+pub fn pin_project(start: str, version: str) -> str needs { std.sys.Fs } fails { Fail } {
+    let pin = find_project_pin(start)?
+    let manifest = match pin.manifest {
+        Option.Some(m) => m,
+        Option.None => fail Fail.Message("no package.json found in this directory or any parent"),
+    }
+    let before = fs_read_text(manifest)?
+    let after = set_manifest_node_pin(before, version)?
+    fs_write_atomic(manifest, after)?
+    manifest
+}
+
+test "extracts pins and follows extends chains" {
+    provide { std.sys.Host } {
+    let t = std.r#test.TempDir.with_prefix("bnm-proj-")?
+    defer t.close()?
+    let root = std.path.join(t.path(), "package.json")
+    let child_dir = std.path.join(t.path(), "packages/app")
+    std.sys.Fs.make_dir_all(child_dir)?
+    std.sys.write_text(root, "{\n  \"name\": \"root\",\n  \"volta\": {\n    \"node\": \"22.14.0\",\n    \"npm\": \"10.9.2\"\n  }\n}\n")?
+    let child = std.path.join(child_dir, "package.json")
+    std.sys.write_text(child, "{\n  \"name\": \"app\",\n  \"volta\": { \"extends\": \"../../package.json\" }\n}\n")?
+    let nested = std.path.join(child_dir, "src/deep")
+    std.sys.Fs.make_dir_all(nested)?
+    let found = find_project_pin(nested)?
+    assert ((found.version ?? "")) == "22.14.0"
+    assert (found.manifest ?? "") == child
+    }
+}
+
+test "sets pin preserving other fields and formatting" {
+    let src = "{\n  \"name\": \"x\",\n  \"volta\": {\n    \"npm\": \"10.0.0\",\n    \"node\": \"20.1.0\",\n    \"yarn\": \"1.22.0\"\n  },\n  \"private\": true\n}\n"
+    let out = set_manifest_node_pin(src, "22.14.0")?
+    assert out.contains("\"node\": \"22.14.0\"")
+    assert out.contains("\"npm\": \"10.0.0\"")
+    assert out.contains("\"yarn\": \"1.22.0\"")
+    assert out.contains("\"private\": true")
+    assert ((manifest_node_pin(out, false) ?? "")) == "22.14.0"
+
+    let no_sec = "{\n  \"name\": \"x\",\n  \"private\": true\n}\n"
+    let out2 = set_manifest_node_pin(no_sec, "20.19.0")?
+    assert ((manifest_node_pin(out2, false) ?? "")) == "20.19.0"
+    assert out2.contains("\"private\": true")
+
+    let empty_sec = "{\n  \"volta\": {}\n}\n"
+    let out3 = set_manifest_node_pin(empty_sec, "18.20.8")?
+    assert ((manifest_node_pin(out3, false) ?? "")) == "18.20.8"
+}
+
+test "rejects cycles and malformed manifests" {
+    provide { std.sys.Host } {
+    let t = std.r#test.TempDir.with_prefix("bnm-cycle-")?
+    defer t.close()?
+    let a = std.path.join(t.path(), "a.json")
+    let b = std.path.join(t.path(), "b.json")
+    std.sys.write_text(a, "{\"volta\":{\"extends\":\"b.json\"}}")?
+    std.sys.write_text(b, "{\"volta\":{\"extends\":\"a.json\"}}")?
+    let p = std.path.join(t.path(), "package.json")
+    std.sys.write_text(p, "{\"volta\":{\"extends\":\"a.json\"}}")?
+    let err: Option<str> = try { let _ = find_project_pin(t.path())?; Option.None } catch { Fail.Message(m) | Fail.Usage(m) => Option.Some(m) }
+    assert (err ?? "").contains("cycle")
+    let bad = "{\"volta\":"
+    let rejected: bool = try { let _ = set_manifest_node_pin(bad, "20.0.0")?; false } catch { Fail.Message(_) | Fail.Usage(_) => true }
+    assert rejected
+    }
+}

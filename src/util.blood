@@ -1,0 +1,274 @@
+namespace bnm
+
+@derive(Show)
+pub enum Fail {
+    Message(str),
+    Usage(str),
+}
+
+pub fn Fail.text(f: Fail) -> str {
+    match f {
+        Fail.Message(value) => value.clone(),
+        Fail.Usage(value) => value.clone(),
+    }
+}
+
+pub fn Fail.exit_code(f: Fail) -> u8 {
+    match f {
+        Fail.Usage(_) => 2u8,
+        Fail.Message(_) => 1u8,
+    }
+}
+
+pub fn usage_error(msg: str) -> Fail {
+    Fail.Usage(msg.clone())
+}
+
+pub fn message_fail(msg: str) -> Fail {
+    Fail.Message(msg.clone())
+}
+
+@derive(Eq, Show, Copy)
+pub enum Namespace {
+    Bnm,
+    Volta,
+}
+
+fn argv0_name() -> str needs { std.sys.Env } {
+    match std.os.argv0_bytes() {
+        Option.Some(raw) => {
+            let text = try { std.bytes.to_str(raw.view_of())? } catch { std.Malformed { .. } => "" }
+            basename(text)
+        },
+        Option.None => "",
+    }
+}
+
+/// Selects bnm's own namespace or the Volta-compatible drop-in namespace.
+/// - Invoked as `volta` -> Volta; invoked as `bnm` -> bnm.
+/// - Shims in a `.../.volta/bin/` directory -> Volta; `.../.bnm/bin/` -> bnm.
+/// - With only VOLTA_HOME set -> Volta; only BNM_HOME set -> bnm; otherwise bnm.
+pub fn current_namespace() -> Namespace needs { std.sys.Env, std.os.Libc } {
+    let name = argv0_name()
+    if name == "volta" { return Namespace.Volta }
+    if name == "bnm" { return Namespace.Bnm }
+    let self_exe: Option<str> = try { Option.Some(std.os.self_path()?) } catch { std.os.Errno { .. } => Option.None }
+    match self_exe {
+        Option.Some(p) => {
+            if p.contains("/.volta/bin/") { return Namespace.Volta }
+            if p.contains("/.bnm/bin/") { return Namespace.Bnm }
+        },
+        Option.None => (),
+    }
+    let vh = std.sys.Env.var("VOLTA_HOME")
+    let bh = std.sys.Env.var("BNM_HOME")
+    if vh.is_some() && bh.is_none() { return Namespace.Volta }
+    Namespace.Bnm
+}
+
+pub fn program_name() -> str needs { std.sys.Env, std.os.Libc } {
+    match current_namespace() {
+        Namespace.Volta => "volta",
+        Namespace.Bnm => "bnm",
+    }
+}
+
+/// Reads `BNM_<suffix>` or `VOLTA_<suffix>` according to the active namespace.
+pub fn ns_var(suffix: str) -> Option<str> needs { std.sys.Env, std.os.Libc } {
+    let name = match current_namespace() {
+        Namespace.Volta => "VOLTA_",
+        Namespace.Bnm => "BNM_",
+    }
+    name.push(suffix)
+    std.sys.Env.var(name)
+}
+
+pub fn env_var(name: str) -> Option<str> needs { std.sys.Env } {
+    std.sys.Env.var(name)
+}
+
+pub fn home_dir() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    match ns_var("HOME") {
+        Option.Some(v) => if v.len() > 0u64 { return v.trim().clone() },
+        Option.None => (),
+    }
+    let fallback = match current_namespace() { Namespace.Volta => ".volta", Namespace.Bnm => ".bnm" }
+    match std.sys.home_dir() {
+        Option.Some(h) => std.path.join(h, fallback),
+        Option.None => fail Fail.Message("cannot determine home directory; set ${home_env_label()}"),
+    }
+}
+
+fn home_env_label() -> str needs { std.sys.Env, std.os.Libc } {
+    match current_namespace() { Namespace.Volta => "VOLTA_HOME", Namespace.Bnm => "BNM_HOME" }
+}
+
+pub fn shims_dir() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(home_dir()?, "bin")
+}
+
+pub fn nodes_dir() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(home_dir()?, "nodes")
+}
+
+pub fn default_path() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(home_dir()?, "default")
+}
+
+pub fn temp_dir() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(home_dir()?, "tmp")
+}
+
+pub fn index_path() -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(home_dir()?, "index.json")
+}
+
+pub fn fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn fs_read_text(path: str) -> str needs { std.sys.Fs } fails { Fail } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot read $path"),
+        std.Malformed { .. } => fail Fail.Message("file is not valid UTF-8: $path"),
+    }
+}
+
+pub fn fs_make_dir(path: str) -> () needs { std.sys.Fs } fails { Fail } {
+    try { std.sys.Fs.make_dir_all(path)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot create directory $path"),
+    }
+}
+
+pub fn fs_write_atomic(path: str, text: str) -> () needs { std.sys.Fs } fails { Fail } {
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text).view_of())? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot write $path"),
+    }
+}
+
+pub fn fs_remove_tree(path: str) -> () needs { std.sys.Fs } fails { Fail } {
+    if !fs_exists(path) { return }
+    try { std.sys.Fs.remove_tree(path)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot remove $path"),
+    }
+}
+
+pub fn cwd() -> str needs { std.sys.FsSys } fails { Fail } {
+    try { std.sys.cwd()? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot determine current directory"),
+    }
+}
+
+/// Copies a string view into an owned string.
+pub fn own(s: str) -> str {
+    let out = ""
+    out.push(s)
+    out
+}
+
+pub fn join2(a: str, b: str) -> str {
+    std.path.join(a, b)
+}
+
+pub fn parent_dir(path: str) -> Option<str> {
+    try { Option.Some(std.path.parent(path)?) } catch { std.NotFound { .. } => Option.None }
+}
+
+/// Runs a command and captures stdout/stderr. A non-zero exit is data, not a failure.
+pub fn run_capture(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Fail } {
+    if argv.len() == 0u64 { fail Fail.Message("empty command") }
+    let cmd = std.sys.command(argv[0])
+    for i in 1u64..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot run ${argv[0]}"),
+    }
+}
+
+pub fn output_exit_code(out: std.sys.Output) -> u8 {
+    match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 1u8,
+    }
+}
+
+pub fn query_stdout(argv: Vec<str>) -> str needs { std.sys.Process } fails { Fail } {
+    let out = run_capture(argv)?
+    if output_exit_code(out) != 0u8 {
+        let e = out.stderr.trim()
+        fail Fail.Message(if e.len() > 0u64 { e.clone() } else { "command failed: ${argv[0]}" })
+    }
+    out.stdout
+}
+
+pub fn is_root_path(path: str) -> bool {
+    path == "/"
+}
+
+pub fn ends_with_slash(path: str) -> bool {
+    path.len() > 1u64 && path.byte(path.len() - 1u64) == 47u8
+}
+
+test "fail codes and helpers" {
+    assert Fail.exit_code(Fail.Usage("x")) == 2u8
+    assert Fail.text(Fail.Message("x")) == "x"
+    assert is_ascii_digits("123")
+    assert !is_ascii_digits("12a")
+    assert (match parent_dir("/a/b") { Option.Some(p) => p, Option.None => "" }) == "/a"
+}
+
+/// The current environment with `node_bin` prepended to PATH. This makes scripts that use
+/// `#!/usr/bin/env node` and child tools that search PATH use the selected Node directly,
+/// without bouncing through the shim again.
+pub fn env_with_node_path(node_bin: str) -> Vec<str> needs { std.sys.Env } {
+    let entries = Vec.new<str>()
+    let old_path = std.sys.Env.var("PATH") ?? ""
+    let new_path = node_bin.clone()
+    new_path.push(":")
+    new_path.push(old_path)
+    for pair in std.sys.Env.vars() {
+        if pair.0 == "PATH" { continue }
+        let line = pair.0.clone()
+        line.push("=")
+        line.push(pair.1)
+        entries.push(line)
+    }
+    let path_line = "PATH="
+    path_line.push(new_path)
+    entries.push(path_line)
+    entries
+}
+
+pub fn basename(path: str) -> str {
+    let p = path
+    while p.len() > 1u64 && p.byte(p.len() - 1u64) == 47u8 { p = p[0u64..p.len() - 1u64] }
+    let mut_last = 0u64
+    for i in 0u64..p.len() {
+        if p.byte(i) == 47u8 { mut_last = i + 1u64 }
+    }
+    p[mut_last..p.len()].clone()
+}
+
+pub fn eprint(msg: str) -> () needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(msg)
+}
+
+pub fn print_line(msg: str) -> () needs { std.sys.Stdio } {
+    let line = msg.clone()
+    line.push("\n")
+    try { std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn log_debug(msg: str) -> () needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    let level = std.text.ascii_lower_str(ns_var("LOGLEVEL") ?? "")
+    if level == "debug" || level == "verbose" {
+        std.sys.Stdio.eprintln("${program_name()}[debug]: $msg")
+    }
+}
+
+/// HTTP timeout in seconds. Defaults to `fallback`; BNM_NETWORK_TIMEOUT_SECS overrides it.
+pub fn network_timeout(fallback: u64) -> str needs { std.sys.Env, std.os.Libc } {
+    let raw = ns_var("NETWORK_TIMEOUT_SECS") ?? ""
+    let secs: u64 = try { std.num.parse_u64(raw.trim())? } catch { std.Malformed { .. } | std.Overflow { .. } => fallback }
+    let chosen = if secs == 0u64 { fallback } else { secs }
+    "$chosen"
+}

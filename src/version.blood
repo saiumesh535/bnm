@@ -1,0 +1,214 @@
+namespace bnm
+
+/// One Node.js release advertised by the official distribution index.
+pub struct Release {
+    pub version: str,
+    pub parsed: semver.Version,
+    pub lts: bool,
+    pub lts_name: str,
+    pub files: Vec<str>,
+}
+
+@derive(Eq, Show)
+pub enum VersionError {
+    InvalidSpec { spec: str },
+}
+
+pub fn strip_v(spec: str) -> str {
+    let t = spec.trim()
+    if t.len() > 0u64 && (t.byte(0u64) == 118u8 || t.byte(0u64) == 86u8) {
+        t[1..].clone()
+    } else {
+        t.clone()
+    }
+}
+
+pub fn is_ascii_digits(s: str) -> bool {
+    if s.len() == 0u64 { return false }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+    }
+    true
+}
+
+/// Parses a release version such as `v22.14.0` without accepting arbitrary text.
+pub fn parse_node_version(raw: str) -> Option<semver.Version> {
+    let t = strip_v(raw)
+    try { Option.Some(semver.Version.parse(t)?) } catch { semver.Error { .. } => Option.None }
+}
+
+pub fn parse_index(text: str) -> Vec<Release> fails { std.json.Bad } {
+    let raw: Vec<u8> = std.bytes.of_str(text)
+    let root = std.json.Cursor.new(raw.view_of())
+    let out = Vec.new<Release>()
+    let it = root
+    loop {
+        let entry = match std.json.Cursor.next_elem(mut it)? {
+            Option.Some(c) => c,
+            Option.None => break,
+        }
+        let vs = match std.json.Cursor.opt_str(entry, "version")? {
+            Option.Some(s) => s,
+            Option.None => continue,
+        }
+        let parsed = match parse_node_version(vs) {
+            Option.Some(v) => v,
+            Option.None => continue,
+        }
+        let lts_name = match std.json.Cursor.opt_field(entry, "lts")? {
+            Option.Some(f) => match std.json.Cursor.kind(f)? {
+                std.json.Kind.Str => std.json.Cursor.as_str(f) ?? "",
+                _ => "",
+            },
+            Option.None => "",
+        }
+        let files = Vec.new<str>()
+        match std.json.Cursor.opt_field(entry, "files")? {
+            Option.Some(fc) => {
+                let fit = fc
+                loop {
+                    match std.json.Cursor.next_elem(mut fit)? {
+                        Option.Some(el) => if std.json.Cursor.kind(el)? is std.json.Kind.Str {
+                            files.push(std.json.Cursor.as_str(el)?)
+                        },
+                        Option.None => break,
+                    }
+                }
+            },
+            Option.None => (),
+        }
+        out.push(Release {
+            version: strip_v(vs),
+            parsed,
+            lts: lts_name.len() > 0u64,
+            lts_name,
+            files,
+        })
+    }
+    out
+}
+
+pub fn release_has_file(rel: Release, file: str) -> bool {
+    rel.files.contains(file)
+}
+
+fn parse_part(s: str) -> Option<u64> {
+    try { Option.Some(std.num.parse_u64(s)?) } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+fn partial_matches(spec: str, v: semver.Version) -> bool {
+    let parts = spec.split(".")
+    if parts.len() == 0u64 || parts.len() > 3u64 { return false }
+    let major = match parse_part(parts[0]) { Option.Some(n) => n, Option.None => return false }
+    if v.major != major { return false }
+    if parts.len() >= 2u64 {
+        let minor = match parse_part(parts[1]) { Option.Some(n) => n, Option.None => return false }
+        if v.minor != minor { return false }
+    }
+    if parts.len() == 3u64 {
+        let patch = match parse_part(parts[2]) { Option.Some(n) => n, Option.None => return false }
+        if v.patch != patch { return false }
+    }
+    true
+}
+
+fn only_numeric_spec(spec: str) -> bool {
+    let parts = spec.split(".")
+    if parts.len() == 0u64 || parts.len() > 3u64 { return false }
+    for p in parts { if !is_ascii_digits(p) { return false } }
+    true
+}
+
+fn parse_req(spec: str) -> Option<semver.VersionReq> {
+    try { Option.Some(semver.VersionReq.parse(spec)?) } catch { semver.Error { .. } => Option.None }
+}
+
+/// Resolves a user spec against the index (newest first).
+///
+/// Supported forms: empty/lts/lts/*, latest, exact and partial numeric versions
+/// (`22`, `22.5`, `22.5.1`, with optional leading `v`), and semver requirements
+/// accepted by the semver package (`^22`, `~22.5`, `>=20, <23`).
+/// Only releases that carry `platform_file` qualify.
+pub fn resolve_node(spec: str, releases: Vec<Release>, platform_file: str) -> Option<Release> {
+    let raw = spec.trim()
+    let lower = std.text.ascii_lower_str(raw)
+    let want_lts = raw.len() == 0u64 || lower == "lts" || lower == "lts/*" || lower == "lts-latest"
+    let bare = strip_v(raw)
+    let is_latest = lower == "latest" || bare == "*" || lower == "node"
+    let numeric = only_numeric_spec(bare)
+    let exact_pre = bare.contains("-")
+    let req: Option<semver.VersionReq> = if want_lts || is_latest || numeric || exact_pre {
+        Option.None
+    } else {
+        parse_req(bare)
+    }
+
+    for i in 0u64..releases.len() {
+        let rel: Release = releases[i].clone()
+        if !release_has_file(rel, platform_file) { continue }
+        if want_lts {
+            if rel.lts { return Option.Some(rel) }
+            continue
+        }
+        if is_latest {
+            return Option.Some(rel)
+        }
+        if numeric {
+            if partial_matches(bare, rel.parsed) { return Option.Some(rel) }
+            continue
+        }
+        match req {
+            Option.Some(r) => if exact_pre {
+                if rel.version == bare { return Option.Some(rel) }
+            } else if r.matches(rel.parsed) { return Option.Some(rel) },
+            Option.None => return Option.None,
+        }
+    }
+    Option.None
+}
+
+test "strips v prefix and parses releases" {
+    let v = parse_node_version("v22.14.0") ?? semver.Version.new(0u64, 0u64, 0u64)
+    assert v.major == 22u64
+    assert strip_v("V20.1.2") == "20.1.2"
+    assert parse_node_version("nightly").is_none()
+}
+
+const INDEX_FIXTURE: str = "[{\"version\":\"v23.1.0\",\"lts\":false,\"files\":[\"osx-arm64-tar\"]},{\"version\":\"v22.14.0\",\"lts\":\"Jod\",\"files\":[\"osx-arm64-tar\"]},{\"version\":\"v22.13.1\",\"lts\":\"Jod\",\"files\":[\"osx-arm64-tar\"]},{\"version\":\"v20.19.0\",\"lts\":\"Iron\",\"files\":[\"osx-arm64-tar\"]},{\"version\":\"v21.0.0\",\"lts\":false,\"files\":[\"linux-x64\"]}]"
+
+fn resolved_version(spec: str, releases: Vec<Release>) -> str {
+    match resolve_node(spec, releases, "osx-arm64-tar") {
+        Option.Some(r) => r.version,
+        Option.None => { assert false; "" },
+    }
+}
+
+test "parses the index and resolves Node specs" {
+    let releases = parse_index(INDEX_FIXTURE)?
+    assert releases.len() == 5u64
+    assert releases[0].version == "23.1.0"
+    assert releases[1].lts && releases[1].lts_name == "Jod"
+
+    let lts = resolve_node("", releases, "osx-arm64-tar")
+    assert (match lts { Option.Some(r) => r.version, Option.None => "" }) == "22.14.0"
+    let latest = resolve_node("latest", releases, "osx-arm64-tar")
+    assert (match latest { Option.Some(r) => r.version, Option.None => "" }) == "23.1.0"
+    let major = resolve_node("v22", releases, "osx-arm64-tar")
+    assert (match major { Option.Some(r) => r.version, Option.None => "" }) == "22.14.0"
+    let minor = resolve_node("22.13", releases, "osx-arm64-tar")
+    assert (match minor { Option.Some(r) => r.version, Option.None => "" }) == "22.13.1"
+    let exact = resolve_node("v20.19.0", releases, "osx-arm64-tar")
+    assert (match exact { Option.Some(r) => r.version, Option.None => "" }) == "20.19.0"
+    let caret = resolve_node("^20", releases, "osx-arm64-tar")
+    assert (match caret { Option.Some(r) => r.version, Option.None => "" }) == "20.19.0"
+    let range = resolve_node(">=20, <22", releases, "osx-arm64-tar")
+    assert (match range { Option.Some(r) => r.version, Option.None => "" }) == "20.19.0"
+    let unavailable = resolve_node("21", releases, "osx-arm64-tar")
+    assert unavailable.is_none()
+    let prerelease = resolve_node("23.1.0-beta.1", releases, "osx-arm64-tar")
+    assert prerelease.is_none()
+}

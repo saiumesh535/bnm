@@ -1,0 +1,225 @@
+{
+  "environment": {
+    "machine": "arm64",
+    "system": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "macos": "26.6.2",
+    "cpu": "Apple M4",
+    "blood": "0.0.26",
+    "bnm": "0.1.0",
+    "volta": "2.0.2",
+    "nodes": [
+      "22.14.0",
+      "24.22.0"
+    ],
+    "shim_runs": 60,
+    "cli_runs": 40,
+    "timing": "wall clock, warm caches, single process at a time, ms"
+  },
+  "latency": {
+    "direct_node_version": {
+      "runs": 60,
+      "median_ms": 9.701,
+      "mean_ms": 9.67,
+      "p95_ms": 10.02,
+      "min_ms": 9.129,
+      "max_ms": 10.215
+    },
+    "bnm_shim_node_version": {
+      "runs": 60,
+      "median_ms": 11.246,
+      "mean_ms": 11.255,
+      "p95_ms": 11.637,
+      "min_ms": 10.692,
+      "max_ms": 11.935
+    },
+    "volta_shim_node_version": {
+      "runs": 60,
+      "median_ms": 12.226,
+      "mean_ms": 12.255,
+      "p95_ms": 12.742,
+      "min_ms": 11.845,
+      "max_ms": 12.924
+    },
+    "bnm_shim_project_a": {
+      "runs": 60,
+      "median_ms": 11.326,
+      "mean_ms": 11.316,
+      "p95_ms": 11.773,
+      "min_ms": 10.692,
+      "max_ms": 11.838
+    },
+    "bnm_shim_project_b": {
+      "runs": 60,
+      "median_ms": 12.046,
+      "mean_ms": 12.059,
+      "p95_ms": 12.49,
+      "min_ms": 11.509,
+      "max_ms": 12.687
+    },
+    "volta_shim_project_a": {
+      "runs": 60,
+      "median_ms": 12.427,
+      "mean_ms": 12.433,
+      "p95_ms": 12.949,
+      "min_ms": 11.697,
+      "max_ms": 13.054
+    },
+    "volta_shim_project_b": {
+      "runs": 60,
+      "median_ms": 13.002,
+      "mean_ms": 13.12,
+      "p95_ms": 13.753,
+      "min_ms": 12.396,
+      "max_ms": 19.673
+    },
+    "bnm_which_node": {
+      "runs": 40,
+      "median_ms": 1.799,
+      "mean_ms": 1.81,
+      "p95_ms": 1.87,
+      "min_ms": 1.717,
+      "max_ms": 1.982
+    },
+    "volta_which_node": {
+      "runs": 40,
+      "median_ms": 3.602,
+      "mean_ms": 3.589,
+      "p95_ms": 3.983,
+      "min_ms": 3.269,
+      "max_ms": 4.153
+    },
+    "bnm_list": {
+      "runs": 40,
+      "median_ms": 1.821,
+      "mean_ms": 1.83,
+      "p95_ms": 1.897,
+      "min_ms": 1.766,
+      "max_ms": 1.929
+    },
+    "volta_list": {
+      "runs": 40,
+      "median_ms": 3.703,
+      "mean_ms": 3.731,
+      "p95_ms": 3.985,
+      "min_ms": 3.556,
+      "max_ms": 4.052
+    },
+    "bnm_version": {
+      "runs": 40,
+      "median_ms": 1.734,
+      "mean_ms": 1.754,
+      "p95_ms": 1.865,
+      "min_ms": 1.677,
+      "max_ms": 1.964
+    },
+    "volta_version": {
+      "runs": 40,
+      "median_ms": 3.395,
+      "mean_ms": 3.431,
+      "p95_ms": 3.773,
+      "min_ms": 3.2,
+      "max_ms": 3.804
+    }
+  },
+  "cpu": {
+    "direct_node_version": {
+      "runs": 40,
+      "median_ms": 7.902,
+      "mean_ms": 7.903,
+      "p95_ms": 8.247,
+      "min_ms": 7.539,
+      "max_ms": 8.365
+    },
+    "bnm_shim_node_version": {
+      "runs": 40,
+      "median_ms": 9.092,
+      "mean_ms": 9.117,
+      "p95_ms": 9.423,
+      "min_ms": 8.697,
+      "max_ms": 9.552
+    },
+    "volta_shim_node_version": {
+      "runs": 40,
+      "median_ms": 10.104,
+      "mean_ms": 10.144,
+      "p95_ms": 10.517,
+      "min_ms": 9.846,
+      "max_ms": 10.66
+    },
+    "bnm_which_node": {
+      "runs": 40,
+      "median_ms": 1.181,
+      "mean_ms": 1.19,
+      "p95_ms": 1.266,
+      "min_ms": 1.144,
+      "max_ms": 1.283
+    },
+    "volta_which_node": {
+      "runs": 40,
+      "median_ms": 2.319,
+      "mean_ms": 2.342,
+      "p95_ms": 2.462,
+      "min_ms": 2.194,
+      "max_ms": 2.673
+    },
+    "bnm_list": {
+      "runs": 40,
+      "median_ms": 1.202,
+      "mean_ms": 1.209,
+      "p95_ms": 1.26,
+      "min_ms": 1.152,
+      "max_ms": 1.357
+    },
+    "volta_list": {
+      "runs": 40,
+      "median_ms": 2.561,
+      "mean_ms": 2.581,
+      "p95_ms": 2.887,
+      "min_ms": 2.442,
+      "max_ms": 2.936
+    },
+    "bnm_version": {
+      "runs": 40,
+      "median_ms": 1.133,
+      "mean_ms": 1.143,
+      "p95_ms": 1.209,
+      "min_ms": 1.095,
+      "max_ms": 1.274
+    },
+    "volta_version": {
+      "runs": 40,
+      "median_ms": 2.218,
+      "mean_ms": 2.236,
+      "p95_ms": 2.38,
+      "min_ms": 2.112,
+      "max_ms": 2.474
+    }
+  },
+  "memory": {
+    "bnm": {
+      "which_node_max_rss_bytes": 2195456,
+      "list_max_rss_bytes": 2195456,
+      "version_max_rss_bytes": 1998848
+    },
+    "volta": {
+      "which_node_max_rss_bytes": 7700480,
+      "list_max_rss_bytes": 7700480,
+      "version_max_rss_bytes": 7520256
+    }
+  },
+  "size": {
+    "bnm_binary_bytes": 886684,
+    "volta_cli_bytes": 12469288,
+    "volta_shim_bytes": 10892408,
+    "bnm_node_dir_kib": 180156,
+    "volta_node_dir_kib": 180908
+  },
+  "cpu_overhead_ms": {
+    "bnm": 1.19,
+    "volta": 2.202
+  },
+  "shim_overhead_ms": {
+    "bnm": 1.545,
+    "volta": 2.525
+  }
+}

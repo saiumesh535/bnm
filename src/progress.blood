@@ -1,0 +1,239 @@
+namespace bnm
+
+const PROGRESS_WIDTH: u64 = 30u64
+const ANSI_RESET: str = "\x1b[0m"
+const ANSI_BOLD: str = "\x1b[1m"
+const ANSI_CYAN: str = "\x1b[38;5;45m"
+const ANSI_GREEN: str = "\x1b[38;5;42m"
+const ANSI_TRACK: str = "\x1b[38;5;239m"
+const ANSI_DIM: str = "\x1b[38;5;245m"
+const ANSI_WHITE: str = "\x1b[38;5;255m"
+const ANSI_CLEAR_LINE: str = "\r\x1b[2K"
+const ANSI_HIDE_CURSOR: str = "\x1b[?25l"
+const ANSI_SHOW_CURSOR: str = "\x1b[?25h"
+
+fn raw_stderr(text: str) -> () needs { std.os.Libc } {
+    std.os.write_stderr(std.bytes.of_str(text).view_of())
+}
+
+fn size_text(bytes: u64) -> str {
+    if bytes < 1024u64 { return "$bytes B" }
+    if bytes < 1048576u64 {
+        let tenths = (bytes * 10u64) / 1024u64
+        return "${tenths / 10u64}.${tenths % 10u64} KB"
+    }
+    if bytes < 1073741824u64 {
+        let tenths = (bytes * 10u64) / 1048576u64
+        return "${tenths / 10u64}.${tenths % 10u64} MB"
+    }
+    let tenths = (bytes * 10u64) / 1073741824u64
+    "${tenths / 10u64}.${tenths % 10u64} GB"
+}
+
+fn repeat_into(mut out: str, s: str, n: u64) -> () {
+    for _ in 0u64..n { out.push(s) }
+}
+
+/// Builds one redraw of the progress line. Pure so the bar math and labels can be unit-tested.
+/// `total == None` renders an indeterminate sliding block. `color` adds 256-color ANSI codes.
+pub fn progress_frame(done: u64, total: Option<u64>, tick: u64, color: bool) -> str {
+    let out = ANSI_CLEAR_LINE
+    match total {
+        Option.Some(whole) if whole > 0u64 => {
+            let clamped = if done > whole { whole } else { done }
+            let pct_x10 = (clamped * 1000u64) / whole
+            let filled = (pct_x10 * PROGRESS_WIDTH) / 1000u64
+            let complete = clamped >= whole
+            if color { out.push(if complete { ANSI_GREEN } else { ANSI_CYAN }) }
+            repeat_into(mut out, "█", filled)
+            if color { out.push(ANSI_TRACK) }
+            repeat_into(mut out, "░", PROGRESS_WIDTH - filled)
+            if color { out.push(ANSI_RESET) }
+            out.push("  ")
+            if color {
+                out.push(ANSI_BOLD)
+                out.push(if complete { ANSI_GREEN } else { ANSI_WHITE })
+            }
+            out.push("${pct_x10 / 10u64}.${pct_x10 % 10u64}%")
+            if color { out.push(ANSI_RESET) }
+            out.push("  ")
+            if color { out.push(ANSI_DIM) }
+            out.push(size_text(clamped))
+            out.push(" / ")
+            out.push(size_text(whole))
+            if color { out.push(ANSI_RESET) }
+        },
+        _ => {
+            let span = PROGRESS_WIDTH - 8u64
+            let cycle = tick % (span * 2u64)
+            let pos = if cycle < span { cycle } else { span * 2u64 - cycle }
+            if color { out.push(ANSI_CYAN) }
+            repeat_into(mut out, "░", pos)
+            repeat_into(mut out, "█", 8u64)
+            repeat_into(mut out, "░", span - pos)
+            if color { out.push(ANSI_RESET) }
+            out.push("  ")
+            if color { out.push(ANSI_DIM) }
+            out.push(size_text(done))
+            out.push("  ")
+            if color { out.push(ANSI_WHITE); out.push(ANSI_BOLD) }
+            out.push("fetching")
+            if color { out.push(ANSI_RESET) }
+        },
+    }
+    out
+}
+
+fn header_content_length(headers: str) -> Option<u64> {
+    let found: Option<u64> = Option.None
+    for raw in headers.lines() {
+        let line = std.text.ascii_lower_str(raw.trim())
+        if line.starts_with("content-length:") {
+            let value = line[15u64..line.len()].trim()
+            let parsed: Option<u64> = try { Option.Some(std.num.parse_u64(value)?) } catch {
+                std.Malformed { .. } => Option.None,
+                std.Overflow { .. } => Option.None,
+            }
+            if parsed is Option.Some(n) { found = Option.Some(n) }
+        }
+    }
+    found
+}
+
+fn remote_content_length(url: str) -> Option<u64> needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    let limit = network_timeout(15u64)
+    let argv = Vec.new<str>()
+    for a in ["curl", "-fsSIL", "--connect-timeout", "5", "--max-time", limit.clone(), url.clone()] { argv.push(a.clone()) }
+    let maybe: Option<std.sys.Output> = try { Option.Some(run_capture(argv)?) } catch {
+        Fail.Message(_) => Option.None,
+        Fail.Usage(_) => Option.None,
+    }
+    let out = match maybe { Option.Some(o) => o, Option.None => return Option.None }
+    if output_exit_code(out) != 0u8 { return Option.None }
+    header_content_length(out.stdout)
+}
+
+fn current_size(path: str) -> u64 needs { std.sys.Fs } {
+    if !fs_exists(path) { return 0u64 }
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+}
+
+fn download_silent(url: str, dest: str, limit: str) -> () needs { std.sys.Process } fails { Fail } {
+    let argv = Vec.new<str>()
+    for a in ["curl", "-fsSL", "--retry", "2", "--connect-timeout", "15", "--max-time", limit.clone(), "-o", dest.clone(), url.clone()] { argv.push(a.clone()) }
+    let out = run_capture(argv)?
+    if output_exit_code(out) != 0u8 {
+        let detail = out.stderr.trim()
+        let msg = "download failed: $url"
+        if detail.len() > 0u64 { msg.push(" ("); msg.push(detail); msg.push(")") }
+        fail Fail.Message(msg)
+    }
+}
+
+fn download_with_bar(url: str, dest: str, limit: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, BnmTty } fails { Fail } {
+    // HEAD is best-effort: mirrors that do not support it fall back to an indeterminate bar.
+    let total = remote_content_length(url)
+    let cmd = std.sys.command("curl")
+    for a in ["-fsSL", "--retry", "2", "--connect-timeout", "15", "--max-time", limit.clone(), "-o", dest.clone(), url.clone()] {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd.stdout = std.sys.Stream.Null
+    cmd.stderr = std.sys.Stream.Inherit
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null,
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot run curl for $url"),
+    }
+    let color = color_enabled()
+    raw_stderr(ANSI_HIDE_CURSOR)
+    defer raw_stderr(ANSI_SHOW_CURSOR)
+    let tick = 0u64
+    let _waited = try {
+        loop {
+            match child.wait_within(60_000_000u64)? {
+                Option.Some(exit) => break exit,
+                Option.None => {
+                    raw_stderr(progress_frame(current_size(dest), total, tick, color))
+                    tick += 1u64
+                },
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => {
+            child.abort()
+            raw_stderr(ANSI_CLEAR_LINE)
+            fail Fail.Message("download interrupted: $url")
+        },
+    }
+    let exit = try { child.wait()? } catch {
+        std.sys.IoError { .. } => {
+            raw_stderr(ANSI_CLEAR_LINE)
+            fail Fail.Message("download interrupted: $url")
+        },
+    }
+    let code = match exit { std.sys.Exit.Code { code } => code, _ => 1u8 }
+    if code != 0u8 {
+        raw_stderr(ANSI_CLEAR_LINE)
+        fail Fail.Message("download failed: $url")
+    }
+    let done = current_size(dest)
+    let final_done = match total { Option.Some(whole) if done >= whole => done, _ => done }
+    raw_stderr(progress_frame(final_done, total, tick, color))
+    raw_stderr("\n")
+}
+
+/// Downloads `url` to `dest`. On a TTY, shows a colored live progress bar with percentage and
+/// transferred/total size; otherwise runs curl silently with no progress characters at all.
+pub fn curl_download(url: str, dest: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc, BnmTty } fails { Fail } {
+    let limit = network_timeout(600u64)
+    if stderr_is_tty() {
+        download_with_bar(url, dest, limit)?
+    } else {
+        download_silent(url, dest, limit)?
+    }
+}
+
+test "progress frame shows percentage, sizes, bar fills and ANSI colors" {
+    let plain = progress_frame(5242880u64, Option.Some(10485760u64), 0u64, false)
+    assert plain.contains("50.0%")
+    assert plain.contains("5.0 MB / 10.0 MB")
+    assert plain.contains("███████████████")
+    assert plain.contains("░░░")
+    assert !plain.contains("\x1b[38;5;45m")
+    assert plain.starts_with("\r\x1b[2K")
+
+    let colorful = progress_frame(5242880u64, Option.Some(10485760u64), 0u64, true)
+    assert colorful.contains("\x1b[38;5;45m")
+    assert colorful.contains("\x1b[38;5;239m")
+    assert colorful.contains("\x1b[1m")
+    assert colorful.contains("50.0%")
+    assert colorful.contains(ANSI_RESET)
+
+    let complete = progress_frame(10485760u64, Option.Some(10485760u64), 0u64, true)
+    assert complete.contains("100.0%")
+    assert complete.contains(ANSI_GREEN)
+    assert !complete.contains("░")
+
+    let tiny = progress_frame(512u64, Option.Some(1024u64), 0u64, false)
+    assert tiny.contains("50.0%")
+    assert tiny.contains("512 B / 1.0 KB")
+
+    let unknown = progress_frame(2048u64, Option.None, 3u64, false)
+    assert unknown.contains("2.0 KB")
+    assert unknown.contains("fetching")
+    assert !unknown.contains("%")
+    let later = progress_frame(4096u64, Option.None, 9u64, false)
+    assert later != unknown
+}
+
+test "parses the last content-length header" {
+    let h = "HTTP/1.1 301\r\nContent-Length: 0\r\n\r\nHTTP/2 200\r\ncontent-length: 44812345\r\n"
+    assert (header_content_length(h) ?? 0u64) == 44812345u64
+    assert header_content_length("transfer-encoding: chunked").is_none()
+}

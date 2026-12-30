@@ -1,0 +1,53 @@
+namespace bnm
+
+fn invoked_name() -> str needs { std.sys.Env } {
+    match std.os.argv0_bytes() {
+        Option.Some(raw) => {
+            let text = try { std.bytes.to_str(raw.view_of())? } catch { std.Malformed { .. } => "" }
+            basename(text)
+        },
+        Option.None => "bnm",
+    }
+}
+
+fn run_shim(cmd: NodeCommand, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.ProcSys, BnmTty, std.sys.Clock, std.os.Libc } {
+    try {
+        let here = cwd()?
+        let selected = version_for_shim(here, true)?
+        // Fast path: replace this process with Node (or the Node-bundled command). The
+        // fallback preserves functionality on platforms without execve and in unusual
+        // failure cases.
+        try {
+            let _ = exec_node_command(selected.version, cmd, args)?
+            1u8
+        } catch {
+            Fail.Message(_) | Fail.Usage(_) => launch_node_command(selected.version, cmd, args)?,
+        }
+    } catch {
+        Fail.Message(m) => { eprint("${program_name()}: $m"); 1u8 },
+        Fail.Usage(m) => { eprint("${program_name()}: $m"); 2u8 },
+    }
+}
+
+fn run_named(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.ProcSys, BnmTty, std.sys.Clock, std.os.Libc } {
+    try { run_cli(args)? } catch {
+        Fail.Message(m) => { eprint("${program_name()}: $m"); 1u8 },
+        Fail.Usage(m) => { eprint("${program_name()}: $m"); 2u8 },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.sys.ProcSys, BnmTty, std.os.Libc } {
+        let name = invoked_name()
+        let args = std.os.args()
+        match command_from_name(name) {
+            Option.Some(cmd) => run_shim(cmd, args),
+            Option.None => run_named(args),
+        }
+    }
+}
+
+test "invoked through a name that is not a shim behaves as the CLI" {
+    assert command_from_name("bnm").is_none()
+    assert command_from_name("node") is Option.Some(NodeCommand.Node)
+}

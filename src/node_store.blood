@@ -1,0 +1,363 @@
+namespace bnm
+
+pub struct Platform {
+    pub index_file: str,
+    pub triple: str,
+    pub ext: str,
+}
+
+pub fn current_platform() -> Platform needs { std.sys.Env } {
+    let arch = std.os.host_arch() ?? std.os.CpuArch.Aarch64
+    match std.os.target() {
+        std.os.Os.MacOs => match arch {
+            std.os.CpuArch.Aarch64 => Platform { index_file: "osx-arm64-tar", triple: "darwin-arm64", ext: "tar.gz" },
+            std.os.CpuArch.X86_64 => Platform { index_file: "osx-x64-tar", triple: "darwin-x64", ext: "tar.gz" },
+        },
+        std.os.Os.Linux => match arch {
+            std.os.CpuArch.Aarch64 => Platform { index_file: "linux-arm64", triple: "linux-arm64", ext: "tar.xz" },
+            std.os.CpuArch.X86_64 => Platform { index_file: "linux-x64", triple: "linux-x64", ext: "tar.xz" },
+        },
+        _ => Platform { index_file: "osx-arm64-tar", triple: "darwin-arm64", ext: "tar.gz" },
+    }
+}
+
+pub fn node_mirror() -> str needs { std.sys.Env, std.os.Libc } {
+    let raw = ns_var("NODE_MIRROR") ?? "https://nodejs.org/dist"
+    let t = raw.trim()
+    let end = if t.len() > 1u64 && t.byte(t.len() - 1u64) == 47u8 { t.len() - 1u64 } else { t.len() }
+    own(t[0u64..end])
+}
+
+fn curl_fetch(url: str, dest: str) -> () needs { std.sys.Env, std.sys.Process, std.os.Libc } fails { Fail } {
+    let limit = network_timeout(600u64)
+    let out = run_capture(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "15", "--max-time", limit, "-o", dest.clone(), url.clone()])?
+    if output_exit_code(out) != 0u8 {
+        let detail = out.stderr.trim()
+        let msg = "download failed: $url"
+        if detail.len() > 0u64 { msg.push(" ("); msg.push(detail); msg.push(")") }
+        fail Fail.Message(msg)
+    }
+}
+
+fn curl_text(url: str) -> str needs { std.sys.Env, std.sys.Process, std.os.Libc } fails { Fail } {
+    let limit = network_timeout(120u64)
+    let out = run_capture(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "15", "--max-time", limit, url.clone()])?
+    if output_exit_code(out) != 0u8 {
+        let detail = out.stderr.trim()
+        let msg = "download failed: $url"
+        if detail.len() > 0u64 { msg.push(" ("); msg.push(detail); msg.push(")") }
+        fail Fail.Message(msg)
+    }
+    out.stdout
+}
+
+pub fn load_releases(refresh: bool) -> Vec<Release> needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    let cache = index_path()?
+    if !refresh && fs_exists(cache) {
+        let text = fs_read_text(cache)?
+        try { return parse_index(text)? } catch {
+            std.json.Bad { .. } => (),
+        }
+    }
+    let url = node_index_url(node_mirror())?
+    log_debug("Node index URL: $url")
+    let text = try { curl_text(url)? } catch {
+        Fail.Message(m) => {
+            if fs_exists(cache) {
+                let cached = fs_read_text(cache)?
+                try { return parse_index(cached)? } catch { std.json.Bad { .. } => fail Fail.Message(m) }
+            }
+            fail Fail.Message(m)
+        },
+        Fail.Usage(m) => fail Fail.Usage(m),
+    }
+    try {
+        let releases = parse_index(text)?
+        let dir = home_dir()?
+        fs_make_dir(dir)?
+        fs_write_atomic(cache, text)?
+        return releases
+    } catch {
+        std.json.Bad { .. } => fail Fail.Message("Node distribution index is not valid JSON"),
+        Fail.Message(m) => fail Fail.Message(m),
+        Fail.Usage(m) => fail Fail.Usage(m),
+    }
+}
+
+pub fn exact_version(spec: str) -> Option<str> {
+    let s = strip_v(spec)
+    let parts = s.split(".")
+    if parts.len() != 3u64 { return Option.None }
+    for p in parts { if !is_ascii_digits(p) { return Option.None } }
+    Option.Some(s)
+}
+
+pub fn node_dir(version: str) -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(nodes_dir()?, version)
+}
+
+pub fn node_bin_path(version: str) -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    std.path.join(node_dir(version)?, "bin/node")
+}
+
+pub fn is_node_installed(version: str) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    try {
+        let d = node_dir(version)?
+        fs_exists(std.path.join(d, "bin/node")) && fs_exists(std.path.join(d, "lib/node_modules/npm/bin/npm-cli.js"))
+    } catch {
+        Fail.Message(_) | Fail.Usage(_) => false,
+    }
+}
+
+/// Extracts the SHA-256 line for `filename` from Node's SHASUMS256.txt content.
+pub fn checksum_for(sumtext: str, filename: str) -> Option<str> {
+    for raw in sumtext.lines() {
+        let line = raw.trim()
+        if line.ends_with(filename) && line.len() >= 66u64 {
+            let hash = line[0u64..64u64].clone()
+            if is_hex64(hash) { return Option.Some(std.text.ascii_lower_str(hash).clone()) }
+        }
+    }
+    Option.None
+}
+
+fn is_hex64(s: str) -> bool {
+    if s.len() != 64u64 { return false }
+    for i in 0u64..64u64 {
+        let b = s.byte(i)
+        let digit = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+        if !digit { return false }
+    }
+    true
+}
+
+/// Checks that every tar member stays under `root` and no path component is `..`.
+pub fn tar_names_within(listing: str, root: str) -> bool {
+    for raw in listing.lines() {
+        let name = raw.trim()
+        if name.len() == 0u64 { continue }
+        if name.starts_with("/") { return false }
+        if name != root && !name.starts_with(root) { return false }
+        if name.len() > root.len() && name.byte(root.len()) != 47u8 { return false }
+        let rest = if name.len() > root.len() { name[root.len() + 1u64..name.len()].clone() } else { "" }
+        for part in rest.split("/") {
+            if part == ".." { return false }
+        }
+    }
+    true
+}
+
+/// Checks symlink targets reported by `tar -tvzf`: absolute targets and targets that climb
+/// above the archive root are rejected. `root` is the top-level directory in the archive.
+pub fn tar_links_within(listing: str, root: str) -> bool {
+    for raw in listing.lines() {
+        let line = raw.trim()
+        if !line.contains(" -> ") && !line.contains(" link to ") { continue }
+        let marker = if line.contains(" -> ") { " -> " } else { " link to " }
+        let at_opt: Option<u64> = try { Option.Some(line.find(marker)?) } catch { std.NotFound { .. } => Option.None }
+        let at = match at_opt { Option.Some(v) => v, Option.None => continue }
+        let before = line[0u64..at]
+        let target = line[at + marker.len()..line.len()].clone()
+        let pos_opt: Option<u64> = try { Option.Some(before.find(root)?) } catch { std.NotFound { .. } => Option.None }
+        let pos = match pos_opt { Option.Some(v) => v, Option.None => continue }
+        let link = before[pos..before.len()].clone()
+        let depth = 0u64
+        for part in link.split("/") { if part.len() > 0u64 { depth += 1u64 } }
+        if depth > 0u64 { depth -= 1u64 }
+        let root_depth = root.split("/").len()
+        if depth >= root_depth { depth -= root_depth } else { depth = 0u64 }
+        if target.starts_with("/") { return false }
+        for part in target.split("/") {
+            if part == ".." {
+                if depth == 0u64 { return false }
+                depth -= 1u64
+            } else if part.len() > 0u64 {
+                depth += 1u64
+            }
+        }
+    }
+    true
+}
+
+fn actual_sha256(path: str) -> str needs { std.sys.Process } fails { Fail } {
+    let out = query_stdout(["shasum", "-a", "256", path.clone()])?
+    let trimmed = out.trim()
+    let line = own(trimmed)
+    if line.len() < 64u64 { fail Fail.Message("could not read SHA-256 for the downloaded archive") }
+    own(line[0u64..64u64])
+}
+
+/// Downloads, verifies, validates, extracts and atomically publishes one exact Node version.
+/// An advisory lock keyed by version prevents duplicate extraction and publication races.
+pub fn install_exact(version: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if is_node_installed(version) { return }
+    let home = home_dir()?
+    let locks = std.path.join(home, "locks")
+    fs_make_dir(locks)?
+    let lockpath = std.path.join(locks, "node-$version")
+    let lock = try { std.sys.Fs.lock_path(lockpath, std.sys.Fs.Lock.Kind.Exclusive)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot lock Node v$version for installation"),
+    }
+    defer std.sys.Fs.Lock.release(lock)
+    install_exact_unlocked(version)?
+}
+
+fn install_exact_unlocked(version: str) -> () needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if is_node_installed(version) { return }
+    let home = home_dir()?
+    let nodes = nodes_dir()?
+    let tmp = temp_dir()?
+    fs_make_dir(nodes)?
+    fs_make_dir(tmp)?
+    let platform = current_platform()
+    let tag = "v$version"
+    let filename = "node-$tag-${platform.triple}.${platform.ext}"
+    let root = "node-$tag-${platform.triple}"
+    let dir_url = "${node_mirror()}/$tag"
+    let archive = std.path.join(tmp, "$filename.${std.os.current_pid()}.download")
+    let sums = std.path.join(tmp, "SHASUMS256.${version}.${std.os.current_pid()}")
+    defer fs_remove_tree_quiet(archive)
+    defer fs_remove_tree_quiet(sums)
+
+    eprint("fetching Node v$version")
+    let archive_url = node_distro_url(node_mirror(), version, platform.triple, platform.ext, filename)?
+    log_debug("Node archive URL: $archive_url")
+    curl_download(archive_url, archive)?
+    curl_fetch("$dir_url/SHASUMS256.txt", sums)?
+
+    let sumtext = fs_read_text(sums)?
+    let expected = match checksum_for(sumtext, filename) {
+        Option.Some(h) => h,
+        Option.None => fail Fail.Message("SHASUMS256.txt has no entry for $filename"),
+    }
+    let actual = actual_sha256(archive)?
+    if !std.text.eq_ignore_ascii_case(actual, expected) {
+        fail Fail.Message("SHA-256 mismatch for $filename (expected $expected, got $actual)")
+    }
+
+    let names = run_capture(["tar", "-tzf", archive.clone()])?
+    if output_exit_code(names) != 0u8 { fail Fail.Message("downloaded Node archive is not a readable tar.gz") }
+    if !tar_names_within(names.stdout, root) {
+        fail Fail.Message("Node archive contains a path outside its distribution root")
+    }
+    let verbose = run_capture(["tar", "-tvzf", archive.clone()])?
+    if output_exit_code(verbose) != 0u8 { fail Fail.Message("could not inspect Node archive") }
+    if !tar_links_within(verbose.stdout, root) {
+        fail Fail.Message("Node archive contains an escaping link")
+    }
+
+    let stage = std.path.join(tmp, "stage-$version-${std.os.current_pid()}")
+    fs_remove_tree(stage)?
+    fs_make_dir(stage)?
+    let extract = run_capture(["tar", "-xzf", archive.clone(), "-C", stage.clone(), "--strip-components=1"])?
+    if output_exit_code(extract) != 0u8 {
+        fs_remove_tree(stage)?
+        let detail = extract.stderr.trim()
+        let msg = "could not extract Node v$version"
+        if detail.len() > 0u64 { msg.push(": "); msg.push(detail) }
+        fail Fail.Message(msg)
+    }
+    if !fs_exists(std.path.join(stage, "bin/node")) {
+        fs_remove_tree(stage)?
+        fail Fail.Message("Node archive did not contain bin/node")
+    }
+    let dest = std.path.join(nodes, version)
+    if fs_exists(dest) {
+        if is_node_installed(version) {
+            fs_remove_tree(stage)?
+            return
+        }
+        // A previous distribution is incomplete or corrupt. Remove it while holding the
+        // per-version lock, then publish the fresh staging tree atomically.
+        fs_remove_tree(dest)?
+    }
+    try {
+        std.sys.Fs.rename(stage, dest)?
+    } catch {
+        std.sys.IoError { .. } => {
+            fs_remove_tree(stage)?
+            if is_node_installed(version) { return }
+            fail Fail.Message("could not publish Node v$version")
+        },
+    }
+    eprint("installed Node v$version")
+}
+
+pub fn fs_remove_tree_quiet(path: str) -> () needs { std.sys.Fs } {
+    try { if std.sys.Fs.exists(path)? { std.sys.Fs.remove_tree(path)? } } catch {
+        std.sys.IoError { .. } => (),
+    }
+}
+
+/// Resolves a spec to an exact version. Exact x.y.z specs do not need the network.
+fn load_latest_releases() -> Vec<Release> needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    let base = node_mirror()
+    let index_url = node_index_url(base.clone())?
+    let latest_url = node_latest_url(base)?
+    if index_url == latest_url { return load_releases(true)? }
+    log_debug("Node latest hook URL: $latest_url")
+    let text = try { curl_text(latest_url)? } catch {
+        Fail.Message(_) => {
+            // Offline or a broken custom latest endpoint: use the normal index/cache path.
+            return load_releases(false)?
+        },
+        Fail.Usage(m) => fail Fail.Usage(m),
+    }
+    try { parse_index(text)? } catch {
+        std.json.Bad { .. } => fail Fail.Message("Node latest index is not valid JSON"),
+    }
+}
+
+pub fn resolve_spec(spec: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    if exact_version(spec) is Option.Some(v) { return v }
+    let trimmed = spec.trim()
+    let releases = if std.text.ascii_lower_str(trimmed) == "latest" {
+        load_latest_releases()?
+    } else {
+        load_releases(true)?
+    }
+    let p = current_platform()
+    match resolve_node(spec, releases, p.index_file) {
+        Option.Some(r) => r.version,
+        Option.None => fail Fail.Message("no Node release matches \"$spec\" for ${p.index_file}"),
+    }
+}
+
+pub fn ensure_version(spec: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    let version = resolve_spec(spec)?
+    install_exact(version)?
+    version
+}
+
+pub fn installed_versions() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    let root = nodes_dir()?
+    if !fs_exists(root) { return Vec.new<str>() }
+    let entries = try { std.sys.Fs.list(root)? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot list installed Node versions"),
+    }
+    let out = Vec.new<str>()
+    for e in entries {
+        if e.kind is std.sys.FileKind.Dir && is_node_installed(e.name) { out.push(e.name.clone()) }
+    }
+    out.sort()
+    out
+}
+
+test "checks Node checksums and tar listings" {
+    let sums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v22.0.0-darwin-arm64.tar.gz\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  SHASUMS256.txt\n"
+    assert (checksum_for(sums, "node-v22.0.0-darwin-arm64.tar.gz") ?? "") == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert checksum_for(sums, "missing.tar.gz").is_none()
+    assert tar_names_within("node-v22/bin/node\nnode-v22/lib/x\n", "node-v22")
+    assert !tar_names_within("node-v22/../../etc/passwd\n", "node-v22")
+    assert !tar_names_within("/etc/passwd\n", "node-v22")
+    assert !tar_names_within("other/bin/node\n", "node-v22")
+    assert tar_links_within("-rwxr-xr-x  0 u g 0 Jan 1 00:00 node-v22/bin/npm -> ../lib/node_modules/npm/bin/npm-cli.js\n", "node-v22")
+    assert !tar_links_within("-rwxr-xr-x  0 u g 0 Jan 1 00:00 node-v22/bin/evil -> ../../etc/passwd\n", "node-v22")
+    assert !tar_links_within("-rwxr-xr-x  0 u g 0 Jan 1 00:00 node-v22/bin/evil -> /etc/passwd\n", "node-v22")
+}
+
+test "recognizes exact Node versions" {
+    assert (exact_version("v22.14.0") ?? "") == "22.14.0"
+    assert exact_version("22.14").is_none()
+    assert exact_version("latest").is_none()
+}

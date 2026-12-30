@@ -1,0 +1,289 @@
+namespace bnm
+
+@derive(Eq, Show, Copy)
+pub enum NodeCommand {
+    Node,
+    Npm,
+    Npx,
+    Corepack,
+}
+
+pub fn command_from_name(name: str) -> Option<NodeCommand> {
+    match name {
+        "node" => Option.Some(NodeCommand.Node),
+        "npm" => Option.Some(NodeCommand.Npm),
+        "npx" => Option.Some(NodeCommand.Npx),
+        "corepack" => Option.Some(NodeCommand.Corepack),
+        _ => Option.None,
+    }
+}
+
+pub fn command_name(cmd: NodeCommand) -> str {
+    match cmd {
+        NodeCommand.Node => "node",
+        NodeCommand.Npm => "npm",
+        NodeCommand.Npx => "npx",
+        NodeCommand.Corepack => "corepack",
+    }
+}
+
+pub fn read_default_version() -> Option<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    try {
+        let p = default_path()?
+        if !fs_exists(p) { return Option.None }
+        let v = fs_read_text(p)?.trim().clone()
+        if v.len() == 0u64 { Option.None } else { Option.Some(v) }
+    } catch {
+        Fail.Message(_) | Fail.Usage(_) => Option.None,
+    }
+}
+
+pub fn set_default_version(version: str) -> () needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    let home = home_dir()?
+    fs_make_dir(home)?
+    fs_write_atomic(default_path()?, "$version\n")?
+}
+
+pub fn clear_default_version() -> () needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    let p = default_path()?
+    if !fs_exists(p) { fail Fail.Message("no default Node version is selected") }
+    try { std.sys.Fs.remove(p)? } catch { std.sys.IoError { .. } => fail Fail.Message("cannot remove the default Node selection") }
+}
+
+pub struct Selected {
+    pub version: str,
+    pub origin: str,
+}
+
+/// Selects a Node version without downloading anything. Precedence is override > project > default.
+pub fn resolve_selection(start: str, override: Option<str>) -> Option<Selected> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    match override {
+        Option.Some(v) => return Option.Some(Selected { version: v.clone(), origin: "override" }),
+        Option.None => (),
+    }
+    let pin = find_project_pin(start)?
+    match pin.version {
+        Option.Some(v) => return Option.Some(Selected { version: v, origin: pin.source ?? "project" }),
+        Option.None => (),
+    }
+    match read_default_version() {
+        Option.Some(v) => Option.Some(Selected { version: v, origin: "default" }),
+        Option.None => Option.None,
+    }
+}
+
+/// Resolves a selected version and makes sure its distribution is installed.
+pub fn ensure_selected(sel: Selected, allow_spec: bool) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if let_exact(sel.version) is Option.Some(v) {
+        install_exact(v)?
+        return v
+    }
+    if allow_spec {
+        return ensure_version(sel.version)?
+    }
+    fail Fail.Message("Node version '${sel.version}' is not exact; run `bnm install node@${sel.version}` first")
+}
+
+fn let_exact(spec: str) -> Option<str> {
+    exact_version(spec)
+}
+
+/// Selects the version for a shim invocation and ensures it is available.
+pub fn version_for_shim(start: str, allow_spec: bool) -> Selected needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    let sel = match resolve_selection(start, Option.None)? {
+        Option.Some(s) => s,
+        Option.None => fail Fail.Message("no Node version selected for this directory; run `bnm install node` or pin a version with `bnm pin node@<version>`"),
+    }
+    let version = ensure_selected(sel.clone(), allow_spec)?
+    Selected { version, origin: sel.origin }
+}
+
+pub fn command_argv(version: str, cmd: NodeCommand) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    let dir = node_dir(version)?
+    let node = std.path.join(dir, "bin/node")
+    let argv = Vec.new<str>()
+    if !fs_exists(node) {
+        fail Fail.Message("Node v$version is not installed correctly: missing $node")
+    }
+    argv.push(node)
+    match cmd {
+        NodeCommand.Node => (),
+        NodeCommand.Npm => argv.push(std.path.join(dir, "lib/node_modules/npm/bin/npm-cli.js")),
+        NodeCommand.Npx => argv.push(std.path.join(dir, "lib/node_modules/npm/bin/npx-cli.js")),
+        NodeCommand.Corepack => argv.push(std.path.join(dir, "lib/node_modules/corepack/dist/corepack.js")),
+    }
+    if argv.len() == 2u64 && !fs_exists(argv[1]) {
+        fail Fail.Message("${command_name(cmd)} is not bundled with Node v$version")
+    }
+    argv
+}
+
+fn exit_u8(exit: std.sys.Exit) -> u8 {
+    match exit {
+        std.sys.Exit.Code { code } => code,
+        std.sys.Exit.Signal { number } => {
+            let n = number.to_u64() + 128u64
+            if n > 255u64 { 255u8 } else { n.to_u8() }
+        },
+        std.sys.Exit.Unknown => 1u8,
+    }
+}
+
+fn inherited_options() -> std.sys.SpawnOptions {
+    std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Inherit,
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+}
+
+fn env_pair(pair: str) -> (str, str) fails { Fail } {
+    let pos: Option<u64> = try { Option.Some(pair.find("=")?) } catch { std.NotFound { .. } => Option.None }
+    let eq = match pos {
+        Option.Some(i) => i,
+        Option.None => fail Fail.Usage("--env expects NAME=value, got '$pair'"),
+    }
+    if eq == 0u64 { fail Fail.Usage("--env expects NAME=value, got '$pair'") }
+    (pair[0u64..eq].clone(), pair[eq + 1u64..pair.len()].clone())
+}
+
+fn env_entries_with_node_path(node_bin_dir: str, extra: Vec<str>) -> Vec<str> needs { std.sys.Env } fails { Fail } {
+    let entries = env_with_node_path(node_bin_dir)
+    for p in extra {
+        let (key, value) = env_pair(p)?
+        let line = key.clone()
+        line.push("=")
+        line.push(value)
+        let replaced = false
+        for i in 0u64..entries.len() {
+            if entries[i].starts_with(key) && entries[i].len() > key.len() && entries[i].byte(key.len()) == 61u8 {
+                entries[i] = line.clone()
+                replaced = true
+                break
+            }
+        }
+        if !replaced { entries.push(line) }
+    }
+    entries
+}
+
+fn complete_command(argv: Vec<str>, node_bin_dir: str, extra_env: Vec<str>) -> std.sys.Command needs { std.sys.Env } fails { Fail } {
+    let cmd = std.sys.command(argv[0])
+    for i in 1u64..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    cmd.env = Option.Some(env_entries_with_node_path(node_bin_dir, extra_env)?)
+    cmd
+}
+
+/// Launches a Node-bundled command with inherited stdio and returns its exit status.
+pub fn launch_node_command(version: str, cmd: NodeCommand, extra_args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { Fail } {
+    let base = command_argv(version, cmd)?
+    let argv = Vec.new<str>()
+    argv.push(base[0].clone())
+    for i in 1u64..base.len() { argv.push(base[i].clone()) }
+    for a in extra_args { argv.push(a.clone()) }
+    let dir = node_dir(version)?
+    let bin_dir = std.path.join(dir, "bin")
+    let scmd = complete_command(argv, bin_dir, Vec.new<str>())?
+    let child = try { std.sys.spawn_io(scmd, inherited_options())? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot start ${command_name(cmd)} for Node v$version"),
+    }
+    let exit = try { child.wait()? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("lost contact with ${command_name(cmd)} for Node v$version"),
+    }
+    exit_u8(exit)
+}
+
+/// Launches an arbitrary argv with the selected Node's bin directory first on PATH.
+pub fn launch_with_node(version: str, user_argv: Vec<str>, extra_env: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { Fail } {
+    if user_argv.len() == 0u64 { fail Fail.Usage("run needs a command") }
+    let dir = node_dir(version)?
+    let bin_dir = std.path.join(dir, "bin")
+    if !fs_exists(std.path.join(bin_dir, "node")) {
+        fail Fail.Message("Node v$version is not installed correctly")
+    }
+    // Resolve the user's command using the *selected* PATH. Process spawn resolves a bare
+    // program name against the parent's PATH, so /usr/bin/env performs PATH lookup using the
+    // environment we hand it (selected Node's bin first).
+    let env_argv = Vec.new<str>()
+    env_argv.push("/usr/bin/env")
+    for a in user_argv { env_argv.push(a.clone()) }
+    let scmd = complete_command(env_argv, bin_dir, extra_env)?
+    let child = try { std.sys.spawn_io(scmd, inherited_options())? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("cannot run ${user_argv[0]}"),
+    }
+    let exit = try { child.wait()? } catch {
+        std.sys.IoError { .. } => fail Fail.Message("lost contact with ${user_argv[0]}"),
+    }
+    exit_u8(exit)
+}
+
+test "recognizes Node command names" {
+    assert command_from_name("node") is Option.Some(NodeCommand.Node)
+    assert command_from_name("npm") is Option.Some(NodeCommand.Npm)
+    assert command_from_name("npx") is Option.Some(NodeCommand.Npx)
+    assert command_from_name("corepack") is Option.Some(NodeCommand.Corepack)
+    assert command_from_name("yarn").is_none()
+    assert command_from_name("pnpm").is_none()
+    assert command_name(NodeCommand.Npx) == "npx"
+}
+
+fn env_map_with_node_path(node_bin_dir: str, extra: Vec<str>) -> std.sys.EnvMap needs { std.sys.Env } fails { Fail } {
+    let base = std.sys.Env.snapshot()
+    let old = std.sys.Env.var("PATH") ?? ""
+    let value = node_bin_dir.clone()
+    value.push(":")
+    value.push(old)
+    let m = try { base.set("PATH", value)? } catch {
+        std.Malformed { .. } => fail Fail.Message("cannot prepare PATH for the selected Node"),
+    }
+    let out = m
+    for p in extra {
+        let (key, val) = env_pair(p)?
+        out = try { out.set(key, val)? } catch {
+            std.Malformed { .. } => fail Fail.Message("invalid --env entry '$p'"),
+        }
+    }
+    out
+}
+
+/// Replaces the current shim process with the selected Node command (POSIX). This is the fast
+/// path: no supervising process sits between the caller and Node. On platforms without execve
+/// (or if exec fails for an unexpected reason) the caller falls back to launch_node_command.
+pub fn exec_node_command(version: str, cmd: NodeCommand, extra_args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.ProcSys, std.os.Libc } fails { Fail } {
+    if !(std.os.target() is std.os.Os.MacOs || std.os.target() is std.os.Os.Linux) {
+        fail Fail.Message("exec is unavailable on this platform")
+    }
+    let base = command_argv(version, cmd)?
+    let argv = Vec.new<str>()
+    for a in base { argv.push(a.clone()) }
+    for a in extra_args { argv.push(a.clone()) }
+    let dir = std.path.join(node_dir(version)?, "bin")
+    let env = env_map_with_node_path(dir, Vec.new<str>())?
+    try { std.sys.exec_replace(argv[0], argv, env)? } catch {
+        std.os.Errno { .. } => fail Fail.Message("cannot exec ${command_name(cmd)} for Node v$version"),
+    }
+    1u8
+}
+
+/// Replaces the current process with `/usr/bin/env <command>`, using a PATH that starts with
+/// the selected Node's bin directory. `/usr/bin/env` performs the command lookup against the
+/// environment we pass, which is why package-manager scripts see the selected Node.
+pub fn exec_with_node(version: str, user_argv: Vec<str>, extra_env: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.ProcSys, std.os.Libc } fails { Fail } {
+    if user_argv.len() == 0u64 { fail Fail.Usage("run needs a command") }
+    if !(std.os.target() is std.os.Os.MacOs || std.os.target() is std.os.Os.Linux) {
+        fail Fail.Message("exec is unavailable on this platform")
+    }
+    let dir = std.path.join(node_dir(version)?, "bin")
+    if !fs_exists(std.path.join(dir, "node")) { fail Fail.Message("Node v$version is not installed correctly") }
+    let env = env_map_with_node_path(dir, extra_env)?
+    let argv = Vec.new<str>()
+    argv.push("/usr/bin/env")
+    for a in user_argv { argv.push(a.clone()) }
+    try { std.sys.exec_replace("/usr/bin/env", argv, env)? } catch {
+        std.os.Errno { .. } => fail Fail.Message("cannot exec /usr/bin/env"),
+    }
+    1u8
+}

@@ -1,0 +1,157 @@
+namespace bnm
+
+pub fn shim_names() -> Vec<str> {
+    ["node", "npm", "npx", "corepack"]
+}
+
+fn copy_atomic_file(source: str, dest: str) -> () needs { std.sys.Fs } fails { Fail } {
+    let tmp = "$$dest.tmp.$${std.os.current_pid()}"
+    fs_remove_tree_quiet(tmp)
+    try {
+        let _ = std.sys.Fs.copy_file(source, tmp)?
+        std.sys.Fs.rename(tmp, dest)?
+    } catch {
+        std.sys.IoError { .. } => {
+            fs_remove_tree_quiet(tmp)
+            // Some filesystems do not replace an existing target with rename(2); try explicit replacement.
+            try {
+                if std.sys.Fs.exists(dest)? { std.sys.Fs.remove(dest)? }
+                let _ = std.sys.Fs.copy_file(source, dest)?
+            } catch {
+                std.sys.IoError { .. } => fail Fail.Message("cannot install shim $$dest"),
+            }
+        },
+    }
+}
+
+fn self_executable() -> str needs { std.sys.Env, std.sys.Fs } fails { Fail } {
+    let raw = match std.os.argv0_bytes() {
+        Option.Some(b) => try { std.bytes.to_str(b.view_of())? } catch { std.Malformed { .. } => "" },
+        Option.None => "",
+    }
+    let name = own(raw)
+    if name.len() == 0u64 { fail Fail.Message("cannot locate the bnm executable to create shims") }
+    if name.contains("/") {
+        if fs_exists(name) { return name }
+        fail Fail.Message("cannot locate the bnm executable at $name")
+    }
+    match std.sys.which(name, std.sys.WhichMode.BinaryOnly) {
+        Option.Some(path) => path,
+        Option.None => fail Fail.Message("cannot locate '$name' on PATH to create shims"),
+    }
+}
+
+/// Copies the running executable into the tool's own shim directory.
+pub fn ensure_shims() -> () needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Fail } {
+    let home = home_dir()?
+    fs_make_dir(home)?
+    let dir = shims_dir()?
+    fs_make_dir(dir)?
+    let source = self_executable()?
+    for name in shim_names() {
+        copy_atomic_file(source, std.path.join(dir, name))?
+    }
+}
+
+pub fn normalize_shell(name: str) -> Option<str> {
+    let n = std.text.ascii_lower_str(name.trim())
+    if n == "zsh" || n == "bash" || n == "fish" { return Option.Some(n) }
+    Option.None
+}
+
+pub fn detect_shell() -> Option<str> needs { std.sys.Env } {
+    let sh = std.sys.Env.var("SHELL") ?? ""
+    if sh.len() == 0u64 { return Option.None }
+    normalize_shell(basename(sh))
+}
+
+fn single_quote(s: str) -> str {
+    let out = "'"
+    out.push(s)
+    out.push("'")
+    out
+}
+
+fn posix_activate(home: str) -> str {
+    let out = "# bnm shell integration\n"
+    out.push("if [ \"$${BNM_ACTIVE:-}\" != \"1\" ]; then\n")
+    out.push("  export BNM_SAVED_PATH=\"$$PATH\"\n")
+    out.push("  export BNM_ACTIVE=1\n")
+    out.push("fi\n")
+    out.push("bnm_bin=")
+    out.push(single_quote(std.path.join(home, "bin")))
+    out.push("\n")
+    out.push("case \":$$PATH:\" in\n")
+    out.push("  *\":$$bnm_bin:\"*) ;;\n")
+    out.push("  *) export PATH=\"$$bnm_bin:$$PATH\" ;;\n")
+    out.push("esac\n")
+    out
+}
+
+fn posix_deactivate(home: str) -> str {
+    let out = "# bnm shell integration\n"
+    out.push("if [ \"$${BNM_ACTIVE:-}\" = \"1\" ]; then\n")
+    out.push("  if [ -n \"$${BNM_SAVED_PATH:-}\" ]; then export PATH=\"$$BNM_SAVED_PATH\"; fi\n")
+    out.push("  unset BNM_SAVED_PATH\n")
+    out.push("  unset BNM_ACTIVE\n")
+    out.push("fi\n")
+    out.push("unset bnm_bin\n")
+    out
+}
+
+fn fish_activate(home: str) -> str {
+    let out = "# bnm shell integration\n"
+    out.push("if not set -q BNM_ACTIVE\n")
+    out.push("  set -gx BNM_SAVED_PATH (string join ':' $$PATH)\n")
+    out.push("  set -gx BNM_ACTIVE 1\n")
+    out.push("end\n")
+    out.push("set -l bnm_bin ")
+    out.push(single_quote(std.path.join(home, "bin")))
+    out.push("\n")
+    out.push("if not contains -- $$bnm_bin $$PATH\n")
+    out.push("  set -gx PATH $$bnm_bin $$PATH\n")
+    out.push("end\n")
+    out
+}
+
+fn fish_deactivate(home: str) -> str {
+    let out = "# bnm shell integration\n"
+    out.push("if set -q BNM_ACTIVE\n")
+    out.push("  if set -q BNM_SAVED_PATH\n")
+    out.push("    set -gx PATH (string split ':' $$BNM_SAVED_PATH)\n")
+    out.push("  end\n")
+    out.push("  set -e BNM_SAVED_PATH\n")
+    out.push("  set -e BNM_ACTIVE\n")
+    out.push("end\n")
+    out
+}
+
+pub fn activation_script(shell: str) -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    let sh = match normalize_shell(shell) { Option.Some(s) => s, Option.None => fail Fail.Usage("unsupported shell '$$shell' (expected zsh, bash, or fish)") }
+    let home = home_dir()?
+    if sh == "fish" { fish_activate(home) } else { posix_activate(home) }
+}
+
+pub fn deactivation_script(shell: str) -> str needs { std.sys.Env, std.os.Libc } fails { Fail } {
+    let sh = match normalize_shell(shell) { Option.Some(s) => s, Option.None => fail Fail.Usage("unsupported shell '$$shell' (expected zsh, bash, or fish)") }
+    let home = home_dir()?
+    if sh == "fish" { fish_deactivate(home) } else { posix_deactivate(home) }
+}
+
+test "activation scripts export the private shim path" {
+    let a = posix_activate("/tmp/bnm-home-test")
+    assert a.contains("bnm_bin='/tmp/bnm-home-test/bin'")
+    assert a.contains("export PATH=\"$$bnm_bin:$$PATH\"")
+    assert !a.contains("BNM_HOME")
+    assert a.contains("export BNM_SAVED_PATH=\"$$PATH\"")
+    assert !a.contains("VOLTA")
+    let d = posix_deactivate("/tmp/bnm-home-test")
+    assert d.contains("export PATH=\"$$BNM_SAVED_PATH\"")
+    assert d.contains("unset BNM_ACTIVE")
+    let f = fish_activate("/tmp/bnm-home-test")
+    assert f.contains("set -l bnm_bin '/tmp/bnm-home-test/bin'")
+    assert f.contains("set -gx PATH $$bnm_bin $$PATH")
+    assert !f.contains("BNM_HOME")
+    assert ((normalize_shell("ZSH") ?? "")) == "zsh"
+    assert normalize_shell("powershell").is_none()
+}

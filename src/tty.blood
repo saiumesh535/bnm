@@ -1,0 +1,34 @@
+namespace bnm
+
+/// Minimal libc TTY query. Only macOS/Linux use it today; `isatty` is available in libc on both.
+extern service BnmTty {
+    @target(os = "macos", os = "linux")
+    fn isatty(fd: i32) -> i32 = "isatty";
+}
+
+/// Whether standard error is attached to an interactive terminal. Progress output is only
+/// enabled in that case, so CI logs and piped/captured output stay free of progress redraws.
+pub fn stderr_is_tty() -> bool needs { BnmTty } {
+    BnmTty.isatty(2i32) != 0i32
+}
+
+test "TTY query is callable" {
+    provide { BnmTty } {
+        let _ = stderr_is_tty()
+        assert true
+    }
+}
+
+test "ANSI escape literal" {
+    let s = "\x1b[0m"
+    assert s.len() == 4u64
+    assert s.byte(0u64) == 27u8
+}
+
+/// Color is opt-out via NO_COLOR and disabled for dumb terminals. It is only used on stderr.
+pub fn color_enabled() -> bool needs { BnmTty, std.sys.Env } {
+    if !stderr_is_tty() { return false }
+    if (std.sys.Env.var("NO_COLOR") ?? "").len() > 0u64 { return false }
+    let term = std.text.ascii_lower_str(std.sys.Env.var("TERM") ?? "")
+    term != "dumb"
+}

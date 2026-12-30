@@ -1,0 +1,228 @@
+{
+  "environment": {
+    "macos": "26.6.2",
+    "cpu": "Apple M4",
+    "blood": "0.0.26",
+    "volta": "2.0.2",
+    "mise": "2026.12.21 macos-arm64 (2026-12-28)",
+    "nodes": [
+      "22.14.0",
+      "24.22.0"
+    ],
+    "runs": 40,
+    "cpu_runs": 40
+  },
+  "wall": {
+    "direct_node_a": {
+      "runs": 40,
+      "median_ms": 9.654,
+      "p95_ms": 10.137
+    },
+    "bnm_shim_a": {
+      "runs": 40,
+      "median_ms": 11.331,
+      "p95_ms": 11.762
+    },
+    "bnm_shim_b": {
+      "runs": 40,
+      "median_ms": 11.87,
+      "p95_ms": 12.424
+    },
+    "volta_shim_a": {
+      "runs": 40,
+      "median_ms": 12.063,
+      "p95_ms": 12.324
+    },
+    "volta_shim_b": {
+      "runs": 40,
+      "median_ms": 12.844,
+      "p95_ms": 13.137
+    },
+    "mise_shim_a": {
+      "runs": 40,
+      "median_ms": 17.474,
+      "p95_ms": 17.955
+    },
+    "mise_shim_b": {
+      "runs": 40,
+      "median_ms": 18.426,
+      "p95_ms": 18.877
+    },
+    "mise_hook_env_a": {
+      "runs": 40,
+      "median_ms": 8.328,
+      "p95_ms": 8.71
+    },
+    "mise_hook_env_b": {
+      "runs": 40,
+      "median_ms": 8.378,
+      "p95_ms": 8.888
+    },
+    "bnm_which": {
+      "runs": 40,
+      "median_ms": 1.815,
+      "p95_ms": 1.996
+    },
+    "volta_which": {
+      "runs": 40,
+      "median_ms": 3.484,
+      "p95_ms": 3.89
+    },
+    "mise_which": {
+      "runs": 40,
+      "median_ms": 8.769,
+      "p95_ms": 9.283
+    },
+    "bnm_list": {
+      "runs": 40,
+      "median_ms": 1.843,
+      "p95_ms": 1.935
+    },
+    "volta_list": {
+      "runs": 40,
+      "median_ms": 3.731,
+      "p95_ms": 4.189
+    },
+    "mise_ls": {
+      "runs": 40,
+      "median_ms": 9.084,
+      "p95_ms": 9.556
+    },
+    "bnm_version": {
+      "runs": 40,
+      "median_ms": 1.782,
+      "p95_ms": 1.929
+    },
+    "volta_version": {
+      "runs": 40,
+      "median_ms": 3.374,
+      "p95_ms": 3.684
+    },
+    "mise_version": {
+      "runs": 40,
+      "median_ms": 6.372,
+      "p95_ms": 7.097
+    }
+  },
+  "cpu": {
+    "direct_node_a": {
+      "runs": 40,
+      "median_ms": 7.88,
+      "p95_ms": 8.152
+    },
+    "bnm_shim_a": {
+      "runs": 40,
+      "median_ms": 9.022,
+      "p95_ms": 9.347
+    },
+    "bnm_shim_b": {
+      "runs": 40,
+      "median_ms": 9.666,
+      "p95_ms": 10.081
+    },
+    "volta_shim_a": {
+      "runs": 40,
+      "median_ms": 10.195,
+      "p95_ms": 10.508
+    },
+    "volta_shim_b": {
+      "runs": 40,
+      "median_ms": 10.783,
+      "p95_ms": 11.133
+    },
+    "mise_shim_a": {
+      "runs": 40,
+      "median_ms": 14.67,
+      "p95_ms": 15.034
+    },
+    "mise_shim_b": {
+      "runs": 40,
+      "median_ms": 15.36,
+      "p95_ms": 15.752
+    },
+    "mise_hook_env_a": {
+      "runs": 40,
+      "median_ms": 6.728,
+      "p95_ms": 7.008
+    },
+    "mise_hook_env_b": {
+      "runs": 40,
+      "median_ms": 6.741,
+      "p95_ms": 6.998
+    },
+    "bnm_which": {
+      "runs": 40,
+      "median_ms": 1.188,
+      "p95_ms": 1.215
+    },
+    "volta_which": {
+      "runs": 40,
+      "median_ms": 2.282,
+      "p95_ms": 2.407
+    },
+    "mise_which": {
+      "runs": 40,
+      "median_ms": 7.203,
+      "p95_ms": 7.579
+    },
+    "bnm_list": {
+      "runs": 40,
+      "median_ms": 1.213,
+      "p95_ms": 1.251
+    },
+    "volta_list": {
+      "runs": 40,
+      "median_ms": 2.536,
+      "p95_ms": 2.669
+    },
+    "mise_ls": {
+      "runs": 40,
+      "median_ms": 7.445,
+      "p95_ms": 7.689
+    },
+    "bnm_version": {
+      "runs": 40,
+      "median_ms": 1.136,
+      "p95_ms": 1.182
+    },
+    "volta_version": {
+      "runs": 40,
+      "median_ms": 2.219,
+      "p95_ms": 2.4
+    },
+    "mise_version": {
+      "runs": 40,
+      "median_ms": 5.027,
+      "p95_ms": 5.249
+    }
+  },
+  "rss_kb": {
+    "bnm_which": 2144,
+    "volta_which": 7520,
+    "mise_which": 19424,
+    "bnm_list": 2144,
+    "volta_list": 7520,
+    "mise_ls": 19728,
+    "bnm_version": 1952,
+    "volta_version": 7328,
+    "mise_version": 13808,
+    "mise_hook_env": 20304
+  },
+  "size": {
+    "bnm_binary_bytes": 886684,
+    "volta_cli_bytes": 12469288,
+    "volta_shim_bytes": 10892408,
+    "mise_binary_bytes": 184559168,
+    "bnm_node_dir_kib": 180156,
+    "mise_node_dir_kib": 180160,
+    "volta_node_dir_kib": 180908
+  },
+  "derived": {
+    "bnm_wall_overhead_ms": 1.677,
+    "volta_wall_overhead_ms": 2.409,
+    "mise_wall_overhead_ms": 7.82,
+    "bnm_cpu_overhead_ms": 1.142,
+    "volta_cpu_overhead_ms": 2.315,
+    "mise_cpu_overhead_ms": 6.79
+  }
+}

@@ -1,0 +1,159 @@
+namespace bnm
+
+/// One action hook from a hooks.json file. Exactly one of prefix/template/bin is set.
+pub struct HookSpec {
+    pub prefix: Option<str>,
+    pub template: Option<str>,
+    pub bin: Option<str>,
+    pub base_dir: str,
+}
+
+fn hook_field_str(obj: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad, Fail } {
+    match std.json.Cursor.get_field(obj, key)? {
+        Option.Some(c) => match std.json.Cursor.kind(c)? {
+            std.json.Kind.Str => Option.Some(std.json.Cursor.as_str(c)?),
+            _ => fail Fail.Message("hook value for '$key' must be a string"),
+        },
+        Option.None => Option.None,
+    }
+}
+
+fn parse_hook_action(text: str, action: str, base_dir: str) -> Option<HookSpec> fails { std.json.Bad, Fail } {
+    let raw: Vec<u8> = std.bytes.of_str(text)
+    let root = std.json.Cursor.new(raw.view_of())
+    let node = match std.json.Cursor.get_field(root, "node")? {
+        Option.Some(c) => c,
+        Option.None => return Option.None,
+    }
+    let act = match std.json.Cursor.get_field(node, action)? {
+        Option.Some(c) => c,
+        Option.None => return Option.None,
+    }
+    let prefix = hook_field_str(act, "prefix")?
+    let template = hook_field_str(act, "template")?
+    let bin = hook_field_str(act, "bin")?
+    let count = (if prefix.is_some() { 1u64 } else { 0u64 }) + (if template.is_some() { 1u64 } else { 0u64 }) + (if bin.is_some() { 1u64 } else { 0u64 })
+    if count == 0u64 { return Option.None }
+    if count > 1u64 {
+        fail Fail.Message("hook for '$action' must use exactly one of prefix, template, or bin")
+    }
+    Option.Some(HookSpec { prefix, template, bin, base_dir: base_dir.clone() })
+}
+
+fn nearest_project_hooks(start: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+    let hook_dir = match current_namespace() { Namespace.Volta => ".volta", Namespace.Bnm => ".bnm" }
+    let dir = std.path.normalize(start)
+    loop {
+        let p = std.path.join(std.path.join(dir, hook_dir), "hooks.json")
+        if fs_exists(p) { return Option.Some(p) }
+        dir = match parent_dir(dir) { Option.Some(parent) => parent, Option.None => return Option.None }
+    }
+    Option.None
+}
+
+fn hook_candidates() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.os.Libc } fails { Fail } {
+    let out = Vec.new<str>()
+    let here = cwd()?
+    match nearest_project_hooks(here) {
+        Option.Some(p) => out.push(p),
+        Option.None => (),
+    }
+    let global = std.path.join(home_dir()?, "hooks.json")
+    if fs_exists(global) {
+        if out.len() == 0u64 || out[0] != global { out.push(global) }
+    }
+    out
+}
+
+/// Finds the effective hook for a Node action. Project `.bnm/hooks.json` takes precedence
+/// over `$BNM_HOME/hooks.json`; files under `~/.volta` are never read.
+pub fn node_hook(action: str) -> Option<HookSpec> needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.os.Libc } fails { Fail } {
+    let candidates = hook_candidates()?
+    for path in candidates {
+        let text = fs_read_text(path)?
+        let base_dir = parent_dir(path) ?? "."
+        let parsed: Option<HookSpec> = try {
+            parse_hook_action(text, action, base_dir.clone())?
+        } catch {
+            std.json.Bad { .. } => fail Fail.Message("invalid JSON in hooks file $path"),
+            Fail.Message(m) => fail Fail.Message("$path: $m"),
+            Fail.Usage(m) => fail Fail.Usage(m),
+        }
+        if parsed is Option.Some(h) { return Option.Some(h) }
+    }
+    Option.None
+}
+
+fn replace_all(s: str, needle: str, value: str) -> str {
+    s.replace(needle, value)
+}
+
+/// Applies one hook to build a URL. `public_file` is the filename appended by a prefix hook.
+fn apply_hook(h: HookSpec, public_file: str, public_url: str, os: str, arch: str, version: str, filename: str, ext: str) -> str needs { std.sys.Process } fails { Fail } {
+    if h.prefix is Option.Some(p) {
+        let out = p.clone()
+        out.push(public_file)
+        return out
+    }
+    if h.template is Option.Some(t) {
+        let out = t.clone()
+        out = replace_all(out, "{{os}}", os)
+        out = replace_all(out, "{{arch}}", arch)
+        out = replace_all(out, "{{version}}", version)
+        out = replace_all(out, "{{filename}}", filename)
+        out = replace_all(out, "{{ext}}", ext)
+        return out
+    }
+    if h.bin is Option.Some(b) {
+        let script = if b.starts_with("/") { b.clone() } else { std.path.join(h.base_dir, b) }
+        let argv = Vec.new<str>()
+        argv.push(script)
+        if version.len() > 0u64 { argv.push(version.clone()) }
+        let out = query_stdout(argv)?.trim().clone()
+        if out.len() == 0u64 { fail Fail.Message("hook script produced an empty URL") }
+        return out
+    }
+    public_url.clone()
+}
+
+/// Returns the effective Node distribution index URL, honoring an `index` hook.
+pub fn node_index_url(default_base: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.os.Libc } fails { Fail } {
+    let fallback = default_base.clone()
+    fallback.push("/index.json")
+    match node_hook("index")? {
+        Option.Some(h) => apply_hook(h, "index.json", fallback, "", "", "", "", "")?,
+        Option.None => fallback,
+    }
+}
+
+/// Returns the URL Volta-style `node.latest` uses to resolve the newest release. Like Volta,
+/// a `latest` hook resolves `index.json`; with no hook it falls back to the normal index URL.
+pub fn node_latest_url(default_base: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.os.Libc } fails { Fail } {
+    let fallback = default_base.clone()
+    fallback.push("/index.json")
+    match node_hook("latest")? {
+        Option.Some(h) => apply_hook(h, "index.json", fallback, "", "", "", "", "")?,
+        Option.None => fallback,
+    }
+}
+
+/// Returns the effective Node archive URL for one exact version, honoring a `distro` hook.
+pub fn node_distro_url(default_base: str, version: str, triple: str, ext: str, filename: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.os.Libc } fails { Fail } {
+    let fallback = default_base.clone()
+    fallback.push("/v")
+    fallback.push(version)
+    fallback.push("/")
+    fallback.push(filename)
+    let os = if triple.starts_with("darwin") { "darwin" } else if triple.starts_with("linux") { "linux" } else { "win" }
+    let arch = if triple.ends_with("arm64") { "arm64" } else { "x64" }
+    match node_hook("distro")? {
+        Option.Some(h) => apply_hook(h, filename.clone(), fallback, os, arch, version.clone(), filename.clone(), ext.clone())?,
+        Option.None => fallback,
+    }
+}
+
+test "replaces template placeholders" {
+    let out = replace_all("http://x/{{os}}/{{arch}}/node-{{version}}.{{ext}}", "{{arch}}", "arm64")
+    assert out.contains("/arm64/")
+    assert out.contains("{{os}}")
+}

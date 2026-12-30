@@ -1,0 +1,7 @@
+Package {
+    name: "bnm"
+    version: "0.1.0"
+    entry: "bnm.main"
+    deps: [Dep { name: "semver", source: .Blood }]
+    ffi: Ffi { symbols: ["isatty"] }
+}

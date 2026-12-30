@@ -1,0 +1,395 @@
+namespace bnm
+
+const BNM_VERSION: str = "0.1.0"
+
+fn main_help() -> str {
+    "bnm — Node.js version manager\n\nUsage:\n  bnm install [node[@version] ...]\n  bnm fetch node[@version] ...\n  bnm uninstall node\n  bnm pin node[@version]\n  bnm list [node|all]\n  bnm which <node|npm|npx|corepack>\n  bnm run [--node <version>] -- <command> [args...]\n  bnm activate [zsh|bash|fish]\n  bnm deactivate [zsh|bash|fish]\n  bnm completions [zsh|bash|fish] [-o FILE] [-f]\n  bnm help [command]\n  bnm --version\n\nThe tool owns only $$BNM_HOME (default ~/.bnm) and never edits shell profiles.\nProject pins are stored as volta.node in package.json.\n"
+}
+
+fn command_help(cmd: str) -> str {
+    match cmd {
+        "install" => "Usage: bnm install [node[@version] ...]\n\nInstalls Node versions and makes the last one the default. With no version,\nnode selects the latest LTS release. Versions may be exact (22.14.0), partial\n(22, 22.14), a range (^22, >=20, <23), or latest/lts.\n",
+        "fetch" => "Usage: bnm fetch node[@version] ...\n\nDownloads and prepares Node versions without changing the default.\n",
+        "uninstall" => "Usage: bnm uninstall node\n\nRemoves the default Node selection. Cached distributions stay on disk so\nprojects with a matching exact pin continue to work.\n",
+        "pin" => "Usage: bnm pin node[@version]\n\nResolves and installs the version, then writes the exact version to\nvolta.node in the closest package.json. A missing version means latest LTS.\nOther volta fields are preserved untouched.\n",
+        "list" => "Usage: bnm list [node|all]\n\nLists installed Node versions, the default, and the project pin applying in\nthe current directory.\n",
+        "which" => "Usage: bnm which <node|npm|npx|corepack>\n\nPrints the real executable selected for the current directory. This command\ndoes not download anything.\n",
+        "run" => "Usage: bnm run [--node <version>] [--] <command> [args...]\n\nRuns a command with a temporary Node selection. The selected Node's bin\ndirectory comes first on PATH. Defaults and project files are not changed.\n",
+        "activate" => "Usage: bnm activate [zsh|bash|fish]\n\nPrints shell code that puts bnm's shim directory first in the current shell.\nUse it with eval:  eval \"$(bnm activate zsh)\"\nNo profile or persistent PATH entry is edited.\n",
+        "deactivate" => "Usage: bnm deactivate [zsh|bash|fish]\n\nPrints shell code that restores PATH from the matching activation.\nUse it with eval:  eval \"$(bnm deactivate zsh)\"\n",
+        "help" => "Usage: bnm help [command]\n\nShows general help or help for one command.\n",
+        "completions" => "Usage: bnm completions [zsh|bash|fish] [-o FILE] [-f]\n\nPrints shell completions, or writes them to FILE with -o/--output. Existing files\nare not replaced unless -f/--force is given. Without a shell argument, SHELL is used.\n",
+        _ => "",
+    }
+}
+
+fn branded(text: str) -> str needs { std.sys.Env, std.os.Libc } {
+    if program_name() == "volta" {
+        text.replace("bnm", "volta").replace("BNM_", "VOLTA_")
+    } else {
+        text.clone()
+    }
+}
+
+fn print_help_for(cmd: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc } {
+    if cmd.len() == 0u64 {
+        print_line(branded(main_help()))
+        return 0u8
+    }
+    let txt = branded(command_help(cmd))
+    if txt.len() == 0u64 {
+        eprint("${program_name()}: unknown command '$cmd'")
+        eprint("Run `bnm help` to see available commands.")
+        return 2u8
+    }
+    print_line(txt)
+    0u8
+}
+
+/// Parses a Node-only tool argument. `node` and `node@` mean latest LTS.
+fn node_spec_arg(arg: str, verb: str) -> Option<str> fails { Fail } {
+    if arg == "node" { return Option.Some("") }
+    if arg.starts_with("node@") {
+        let rest = arg[5u64..arg.len()].trim()
+        if rest.len() == 0u64 { return Option.Some("") }
+        return Option.Some(rest.clone())
+    }
+    if arg == "npm" || arg == "yarn" || arg == "pnpm" {
+        fail Fail.Usage("this tool manages Node.js only; $arg is not managed. Keep using your package manager normally.")
+    }
+    fail Fail.Usage("expected node or node@<version>, got '$arg' ($verb)")
+}
+
+fn cmd_install(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if args.len() == 0u64 { fail Fail.Usage("install needs at least one node version") }
+    let mut_last = ""
+    for arg in args {
+        let spec = node_spec_arg(arg, "install")? ?? ""
+        let version = ensure_version(spec)?
+        mut_last = version
+    }
+    set_default_version(mut_last)?
+    ensure_shims()?
+    eprint("Node v$mut_last is now the default")
+    0u8
+}
+
+fn cmd_fetch(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if args.len() == 0u64 { fail Fail.Usage("fetch needs at least one node version") }
+    for arg in args {
+        let spec = node_spec_arg(arg, "fetch")? ?? ""
+        let version = ensure_version(spec)?
+        print_line("Node v$version is ready")
+    }
+    0u8
+}
+
+fn cmd_uninstall(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    if args.len() != 1u64 || args[0] != "node" {
+        fail Fail.Usage("usage: bnm uninstall node")
+    }
+    clear_default_version()?
+    print_line("Removed the default Node version. Cached versions remain available to pinned projects.")
+    0u8
+}
+
+fn cmd_pin(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if args.len() != 1u64 { fail Fail.Usage("usage: pin node[@<version>]") }
+    let spec = node_spec_arg(args[0], "pin")? ?? ""
+    let cwd = cwd()?
+    let project = find_project_pin(cwd)?
+    if project.manifest.is_none() {
+        fail Fail.Message("no package.json found in this directory or any parent")
+    }
+    let version = ensure_version(spec)?
+    let manifest = pin_project(cwd, version)?
+    print_line("Pinned Node v$version in $manifest")
+    0u8
+}
+
+fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    if args.len() > 1u64 { fail Fail.Usage("usage: bnm list [node|all]") }
+    if args.len() == 1u64 && args[0] != "node" && args[0] != "all" {
+        fail Fail.Usage("bnm lists Node versions only; usage: bnm list [node|all]")
+    }
+    let versions = installed_versions()?
+    let default = read_default_version()
+    let cwd = cwd()?
+    let project = find_project_pin(cwd)?
+    let out = "Node:\n"
+    if versions.len() == 0u64 { out.push("  (none installed)\n") }
+    for v in versions {
+        out.push("  v")
+        out.push(v)
+        if default is Option.Some(d) && d == v { out.push(" (default)") }
+        out.push("\n")
+    }
+    match project.version {
+        Option.Some(v) => {
+            out.push("Current project: ")
+            out.push(v)
+            if project.source is Option.Some(src) { out.push("  ["); out.push(src); out.push("]") }
+            out.push("\n")
+        },
+        Option.None => out.push("Current project: (no volta.node pin)\n"),
+    }
+    out.push("Default: ")
+    match default {
+        Option.Some(d) => out.push("v$d\n"),
+        Option.None => out.push("(none)\n"),
+    }
+    print_line(out)
+    0u8
+}
+
+fn cmd_which(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    if args.len() != 1u64 { fail Fail.Usage("usage: bnm which <node|npm|npx|corepack>") }
+    let cmd = match command_from_name(args[0]) {
+        Option.Some(c) => c,
+        Option.None => {
+            if args[0] == "yarn" || args[0] == "pnpm" {
+                fail Fail.Usage("bnm does not manage ${args[0]}; resolve it with your normal PATH")
+            }
+            fail Fail.Usage("usage: bnm which <node|npm|npx|corepack>")
+        },
+    }
+    let cwd = cwd()?
+    let sel = match resolve_selection(cwd, Option.None)? {
+        Option.Some(s) => s,
+        Option.None => fail Fail.Message("no Node version is selected for this directory"),
+    }
+    let version = if exact_version(sel.version) is Option.Some(v) { v } else { resolve_spec(sel.version)? }
+    if !is_node_installed(version) {
+        fail Fail.Message("Node v$version is selected but not installed; run `bnm install node@$version`")
+    }
+    let argv = command_argv(version, cmd)?
+    if cmd is NodeCommand.Node {
+        print_line(argv[0])
+    } else {
+        let bin = std.path.join(node_dir(version)?, "bin/${args[0]}")
+        if fs_exists(bin) { print_line(bin) } else { print_line(argv[1]) }
+    }
+    0u8
+}
+
+fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.ProcSys, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    let requested: Option<str> = Option.None
+    let env_pairs = Vec.new<str>()
+    let user = Vec.new<str>()
+    let ai = 0u64
+    while ai < args.len() {
+        let a = args[ai]
+        if user.len() > 0u64 {
+            user.push(a.clone())
+            ai += 1u64
+            continue
+        }
+        if a == "--" {
+            ai += 1u64
+            while ai < args.len() { user.push(args[ai].clone()); ai += 1u64 }
+            break
+        }
+        if a == "--node" {
+            if ai + 1u64 >= args.len() { fail Fail.Usage("--node needs a version") }
+            requested = Option.Some(args[ai + 1u64].clone())
+            ai += 2u64
+            continue
+        }
+        if a.starts_with("--node=") {
+            let v = a[7u64..a.len()].trim()
+            if v.len() == 0u64 { fail Fail.Usage("--node needs a version") }
+            requested = Option.Some(v.clone())
+            ai += 1u64
+            continue
+        }
+        if a == "--verbose" || a == "--quiet" {
+            ai += 1u64
+            continue
+        }
+        if a == "--env" {
+            if ai + 1u64 >= args.len() { fail Fail.Usage("--env needs NAME=value") }
+            env_pairs.push(args[ai + 1u64].clone())
+            ai += 2u64
+            continue
+        }
+        if a.starts_with("--env=") {
+            let v = a[6u64..a.len()].trim()
+            if v.len() == 0u64 { fail Fail.Usage("--env needs NAME=value") }
+            env_pairs.push(v.clone())
+            ai += 1u64
+            continue
+        }
+        if a.starts_with("-") {
+            fail Fail.Usage("unknown option '$a' for run; use -- before the command")
+        }
+        user.push(a.clone())
+        ai += 1u64
+    }
+    if user.len() == 0u64 { fail Fail.Usage("run needs a command after --") }
+    let version = match requested {
+        Option.Some(spec) => ensure_version(spec)?,
+        Option.None => {
+            let cwd = cwd()?
+            let sel = match resolve_selection(cwd, Option.None)? {
+                Option.Some(s) => s,
+                Option.None => fail Fail.Message("no Node version is selected for this directory"),
+            }
+            ensure_selected(sel, true)?
+        },
+    }
+    try {
+        let _ = exec_with_node(version, user, env_pairs.clone())?
+        0u8
+    } catch {
+        Fail.Message(_) | Fail.Usage(_) => launch_with_node(version, user, env_pairs)?,
+    }
+}
+
+fn shell_arg(args: Vec<str>, verb: str) -> Option<str> needs { std.sys.Env } fails { Fail } {
+    if args.len() == 0u64 { return detect_shell() }
+    if args.len() == 1u64 { return normalize_shell(args[0]) }
+    if args.len() == 2u64 && (args[0] == "--shell" || args[0] == "-s") && normalize_shell(args[1]) is Option.Some(s) {
+        return Option.Some(s)
+    }
+    fail Fail.Usage("usage: bnm $verb [zsh|bash|fish]")
+}
+
+fn cmd_activate(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    let shell = match shell_arg(args, "activate")? {
+        Option.Some(s) => s,
+        Option.None => fail Fail.Usage("cannot detect shell; use bnm activate zsh|bash|fish"),
+    }
+    ensure_shims()?
+    print_line(activation_script(shell)?)
+    0u8
+}
+
+fn cmd_deactivate(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    let shell = match shell_arg(args, "deactivate")? {
+        Option.Some(s) => s,
+        Option.None => fail Fail.Usage("cannot detect shell; use bnm deactivate zsh|bash|fish"),
+    }
+    print_line(deactivation_script(shell)?)
+    0u8
+}
+
+fn completions_script(shell: str) -> str {
+    if shell == "zsh" {
+        "#compdef bnm\n_bnm() {\n  local -a commands\n  commands=(install fetch uninstall pin list which run activate deactivate completions help)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _files\n  fi\n}\ncompdef _bnm bnm\n"
+    } else if shell == "bash" {
+        "_bnm_complete() {\n  local cur=\"$${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=( $$(compgen -W \"install fetch uninstall pin list which run activate deactivate completions help\" -- \"$$cur\") )\n}\ncomplete -F _bnm_complete bnm\n"
+    } else {
+        "complete -c bnm -f -a 'install fetch uninstall pin list which run activate deactivate completions help'\n"
+    }
+}
+
+fn cmd_completions(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Fail } {
+    let shell: Option<str> = Option.None
+    let output: Option<str> = Option.None
+    let force = false
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "-f" || a == "--force" { force = true; i += 1u64; continue }
+        if a == "-o" || a == "--output" {
+            if i + 1u64 >= args.len() { fail Fail.Usage("completions: $a needs a file path") }
+            output = Option.Some(args[i + 1u64].clone())
+            i += 2u64
+            continue
+        }
+        if a.starts_with("--output=") {
+            let v = a[9u64..a.len()].trim()
+            if v.len() == 0u64 { fail Fail.Usage("completions: --output needs a file path") }
+            output = Option.Some(v.clone())
+            i += 1u64
+            continue
+        }
+        if a.starts_with("-") { fail Fail.Usage("completions: unknown option '$a'") }
+        if shell.is_some() { fail Fail.Usage("completions accepts at most one shell name") }
+        match normalize_shell(a) {
+            Option.Some(s) => shell = Option.Some(s),
+            Option.None => fail Fail.Usage("completions supports zsh, bash, and fish; got '$a'"),
+        }
+        i += 1u64
+    }
+    let chosen = match shell {
+        Option.Some(s) => s,
+        Option.None => match detect_shell() {
+            Option.Some(s) => s,
+            Option.None => fail Fail.Usage("cannot detect shell; use bnm completions zsh|bash|fish"),
+        },
+    }
+    let script = completions_script(chosen)
+    match output {
+        Option.Some(path) => {
+            if fs_exists(path) && !force {
+                fail Fail.Message("completion file already exists: $path (use -f to overwrite)")
+            }
+            let parent = parent_dir(path)
+            if parent is Option.Some(dir) { fs_make_dir(dir)? }
+            fs_write_atomic(path, script)?
+            print_line("Wrote $chosen completions to $path")
+        },
+        Option.None => print_line(script),
+    }
+    0u8
+}
+
+/// CLI entry used when bnm is invoked under its own name.
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.ProcSys, BnmTty, std.sys.Clock, std.os.Libc } fails { Fail } {
+    if args.len() == 0u64 { return print_help_for("") }
+    // Volta accepts --verbose/--quiet on commands. Leading flags may precede the command
+    // name; for every command except `run` they may also appear among its options. `run`
+    // handles them only before the child command so child flags are still passed through.
+    let start = 0u64
+    while start < args.len() && (args[start] == "--verbose" || args[start] == "--quiet") { start += 1u64 }
+    if start >= args.len() { return print_help_for("") }
+    let cmd = args[start]
+    let rest = Vec.new<str>()
+    if start + 1u64 < args.len() {
+        for i in start + 1u64..args.len() {
+            if cmd != "run" && (args[i] == "--verbose" || args[i] == "--quiet") { continue }
+            rest.push(args[i].clone())
+        }
+    }
+    if cmd == "--version" || cmd == "-V" {
+        print_line("${program_name()} $BNM_VERSION")
+        return 0u8
+    }
+    if cmd == "--help" || cmd == "-h" {
+        return print_help_for("")
+    }
+    if rest.len() > 0u64 && (rest[0] == "--help" || rest[0] == "-h") {
+        return print_help_for(cmd)
+    }
+    match cmd {
+        "help" => {
+            if rest.len() == 0u64 { print_help_for("") } else { print_help_for(rest[0]) }
+        },
+        "install" => cmd_install(rest)?,
+        "fetch" => cmd_fetch(rest)?,
+        "uninstall" => cmd_uninstall(rest)?,
+        "pin" => cmd_pin(rest)?,
+        "list" => cmd_list(rest)?,
+        "which" => cmd_which(rest)?,
+        "run" => cmd_run(rest)?,
+        "activate" => cmd_activate(rest)?,
+        "deactivate" => cmd_deactivate(rest)?,
+        "completions" => cmd_completions(rest)?,
+        _ => {
+            eprint("${program_name()}: unknown command '$cmd'")
+            eprint("Run `bnm help` to see available commands.")
+            2u8
+        },
+    }
+}
+
+test "parses node-only arguments" {
+    assert ((node_spec_arg("node", "install")? ?? "")) == ""
+    assert ((node_spec_arg("node@22", "install")? ?? "")) == "22"
+    assert ((node_spec_arg("node@", "install")? ?? "")) == ""
+    let rejected: bool = try { let _ = node_spec_arg("yarn@1.22.0", "install")?; false } catch { Fail.Message(_) | Fail.Usage(_) => true }
+    assert rejected
+    let rejected_pm: bool = try { let _ = node_spec_arg("pnpm", "install")?; false } catch { Fail.Message(_) | Fail.Usage(_) => true }
+    assert rejected_pm
+}
