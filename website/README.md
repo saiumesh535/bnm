@@ -49,12 +49,14 @@ python3 -m http.server 8788 --bind 127.0.0.1
 # open http://127.0.0.1:8788/
 ```
 
-## Deploy to Cloudflare Pages (when ready)
+## Deployment
 
-Not deployed yet. When approved:
+Live at **https://bnm.saiumesh.workers.dev** (Cloudflare Workers static assets, worker name `bnm`).
+
+Redeploy after changes:
 
 ```sh
-npx wrangler pages deploy website --project-name=bnm
+npx wrangler deploy --assets ./website --name bnm --compatibility-date=2026-12-30
 ```
 
-The `_headers` file applies security and cache headers automatically on Pages.
+The `_headers` file applies security and cache headers automatically.

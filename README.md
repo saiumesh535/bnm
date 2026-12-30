@@ -2,6 +2,8 @@
 
 A Node.js-only version manager written in [Blood](https://blood-lang.org), with opt-in activation and Volta-compatible Node pins.
 
+Website: **https://bnm.saiumesh.workers.dev** · Source: **https://github.com/saiumesh535/bnm**
+
 `bnm` manages **Node.js runtimes only**. It does not manage npm, Yarn, pnpm, or global packages. In its normal `bnm` mode it lives alongside Volta without reading or writing Volta's home, shims, profiles, or PATH entries. It also has a **Node-only Volta drop-in mode** (see below) that uses `volta` CLI syntax and `VOLTA_HOME`.
 
 > Status: macOS arm64 prototype. Blood is pre-1.0 and its TLS/crypto are unaudited. Do not treat this as a production security boundary yet.
