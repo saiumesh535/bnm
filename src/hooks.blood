@@ -40,27 +40,79 @@ fn parse_hook_action(text: str, action: str, base_dir: str) -> Option<HookSpec> 
     Option.Some(HookSpec { prefix, template, bin, base_dir: base_dir.clone() })
 }
 
-fn nearest_project_hooks(start: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    let hook_dir = match current_namespace() { Namespace.Volta => ".volta", Namespace.Bnm => ".bnm" }
+fn nearest_project_hooks(start: str) -> Option<str> needs { std.sys.Fs } {
     let dir = std.path.normalize(start)
     loop {
-        let p = std.path.join(std.path.join(dir, hook_dir), "hooks.json")
+        let p = std.path.join(std.path.join(dir, ".bnm"), "hooks.json")
         if fs_exists(p) { return Option.Some(p) }
         dir = match parent_dir(dir) { Option.Some(parent) => parent, Option.None => return Option.None }
     }
     Option.None
 }
 
+fn nearest_manifest(start: str) -> Option<str> needs { std.sys.Fs } {
+    let dir = std.path.normalize(start)
+    loop {
+        let candidate = std.path.join(dir, "package.json")
+        if fs_exists(candidate) && !dir.contains("/node_modules/") && !dir.ends_with("/node_modules") {
+            return Option.Some(candidate)
+        }
+        dir = match parent_dir(dir) { Option.Some(parent) => parent, Option.None => return Option.None }
+    }
+    Option.None
+}
+
+/// Volta mode: collect `.volta/hooks.json` from the nearest manifest and every manifest
+/// reached through `volta.extends`, nearest first. This finds shared configs outside the
+/// current directory's ancestor chain too.
+fn volta_project_hooks(start: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let mut_manifest = nearest_manifest(start)
+    let mut_seen = Vec.new<str>()
+    loop {
+        let manifest = match mut_manifest { Option.Some(m) => m, Option.None => break }
+        if mut_seen.contains(manifest) { break }
+        mut_seen.push(manifest.clone())
+        let dir = parent_dir(manifest) ?? "."
+        let hook = std.path.join(std.path.join(dir, ".volta"), "hooks.json")
+        if fs_exists(hook) { out.push(hook) }
+        // Follow extends when the manifest is readable; malformed project JSON is reported by
+        // the normal project-resolution path, not here.
+        let text_opt: Option<str> = try { Option.Some(fs_read_text(manifest)?) } catch {
+            Fail.Message(_) => Option.None,
+            Fail.Usage(_) => Option.None,
+        }
+        let text = match text_opt { Option.Some(t) => t, Option.None => break }
+        let ext_opt: Option<str> = try { manifest_extends(text)? } catch {
+            Fail.Message(_) => Option.None,
+            Fail.Usage(_) => Option.None,
+        }
+        let ext = match ext_opt { Option.Some(e) => e, Option.None => break }
+        let next = std.path.normalize(resolve_extends_path(manifest, ext))
+        if !fs_exists(next) { break }
+        mut_manifest = Option.Some(next)
+    }
+    out
+}
+
 fn hook_candidates() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.os.Libc } fails { Fail } {
     let out = Vec.new<str>()
     let here = cwd()?
-    match nearest_project_hooks(here) {
-        Option.Some(p) => out.push(p),
-        Option.None => (),
+    match current_namespace() {
+        Namespace.Volta => {
+            let found = volta_project_hooks(here)
+            for p in found { out.push(p.clone()) }
+        },
+        Namespace.Bnm => {
+            match nearest_project_hooks(here) {
+                Option.Some(p) => out.push(p),
+                Option.None => (),
+            }
+        },
     }
     let global = std.path.join(home_dir()?, "hooks.json")
     if fs_exists(global) {
-        if out.len() == 0u64 || out[0] != global { out.push(global) }
+        if out.len() == 0u64 || out[out.len() - 1u64] != global { out.push(global) }
     }
     out
 }

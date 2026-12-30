@@ -663,7 +663,8 @@ echo "{self.mirror}/hook-dist/node-24.1.0.tar.gz"
         self.assertEqual(out.read_text(), "keep")
         self.run_bnm("completions", "bash", "--output=" + str(out), "-f", check=True)
         self.assertEqual(out.read_text().rstrip("\n"), b.rstrip("\n"))
-        self.assertEqual(self.run_bnm("completions", "powershell").returncode, 2)
+        self.assertEqual(self.run_bnm("completions", "powershell").returncode, 0)
+        self.assertEqual(self.run_bnm("completions", "nu").returncode, 2)
 
 
     def test_18_progress_bar_on_tty_and_clean_non_tty(self):
@@ -738,7 +739,7 @@ echo "{self.mirror}/hook-dist/node-24.1.0.tar.gz"
         (self.server_root / "hook-latest").mkdir(exist_ok=True)
         shutil.copy(self.server_root / "index.json", self.server_root / "hook-latest/index.json")
         (self.server_root / "hook-dist").mkdir(exist_ok=True)
-        for v in ("22.5.0", "24.2.0", "26.1.0", "27.0.0"):
+        for v in ("22.5.0", "24.1.0", "24.2.0", "26.1.0", "27.0.0"):
             shutil.copy(self.server_root / f"v{v}/node-v{v}-darwin-arm64.tar.gz",
                         self.server_root / f"hook-dist/node-{v}.tar.gz")
         (vh / "hooks.json").write_text(json.dumps({
@@ -774,6 +775,12 @@ echo "{self.mirror}/hook-dist/node-24.1.0.tar.gz"
         self.assertEqual(self.fixture.counts.get("/hook-dist/node-24.2.0.tar.gz", 0), before_dist + 1)
         self.assertEqual((vh / "default").read_text().strip(), "24.2.0")
         self.assertEqual(sorted(p.name for p in (vh / "bin").iterdir()), ["corepack", "node", "npm", "npx"])
+        # --verbose enables namespace debug diagnostics (VOLTA_LOGLEVEL=debug) without changing
+        # how the flag itself is parsed. --quiet keeps stderr clean.
+        rv = runv("--verbose", "fetch", "node@24.1.0")
+        self.assertIn("volta[debug]: Node archive URL", rv.stderr)
+        rq = runv("--quiet", "fetch", "node@24.1.0")
+        self.assertNotIn("[debug]", rq.stderr)
         # Print/project pin via the Volta CLI, then shims resolve by project.
         a = self.make_project("volta-a", {"name": "a"})
         b = self.make_project("volta-b", {"name": "b"})
@@ -826,6 +833,64 @@ echo "{self.mirror}/hook-dist/node-24.1.0.tar.gz"
         self.assertEqual(subprocess.run(["node", "--version"], cwd=b, env=env, text=True, capture_output=True).stdout.strip(), "v26.1.0")
         # Re-invoking the volta binary with no env vars clearly selects drop-in mode.
         self.assertEqual(subprocess.run([str(volta), "--version"], cwd=a, env=env, text=True, capture_output=True).stdout.strip(), "volta 0.1.0")
+
+
+    def test_21_volta_extends_hook_completions_and_more(self):
+        prefix, volta = self._install_volta_dropin()
+        vh = self.case / "volta-home"
+        vh.mkdir()
+        env = self._volta_env(prefix, vh)
+        env["VOLTA_NODE_MIRROR"] = self.mirror
+        def runv(*args, cwd=None, e=None, check=True):
+            r = subprocess.run([str(volta), *args], cwd=cwd or self.case, env=e or env,
+                               text=True, capture_output=True)
+            if check and r.returncode != 0:
+                self.fail(f"volta {' '.join(args)} failed ({r.returncode})\nstdout:\n{r.stdout}\nstderr:\n{r.stderr}")
+            return r
+
+        # A shared config outside the project's ancestor chain. Its sibling .volta/hooks.json
+        # must be discovered through volta.extends (not by walking up from cwd).
+        (self.server_root / "hook-dist").mkdir(exist_ok=True)
+        shutil.copy(self.server_root / "v24.1.0/node-v24.1.0-darwin-arm64.tar.gz",
+                    self.server_root / "hook-dist/node-24.1.0.tar.gz")
+        shared = self.case / "shared"
+        (shared / ".volta").mkdir(parents=True)
+        proj = self.case / "proj-extends"
+        proj.mkdir()
+        (shared / "package.json").write_text(json.dumps({"volta": {"node": "24.1.0"}}))
+        (proj / "package.json").write_text(json.dumps({"name": "p", "volta": {"extends": "../shared/package.json"}}))
+        hook = shared / ".volta/hook.sh"
+        hook.write_text(f"""#!/bin/sh
+test "$1" = "24.1.0" || exit 9
+echo "{self.mirror}/hook-dist/node-24.1.0.tar.gz"
+""")
+        hook.chmod(0o755)
+        (shared / ".volta/hooks.json").write_text(json.dumps({"node": {"distro": {"bin": "./hook.sh"}}}))
+        before = self.fixture.counts.get("/hook-dist/node-24.1.0.tar.gz", 0)
+        runv("fetch", "node@24.1.0", cwd=proj)
+        self.assertEqual(self.fixture.counts.get("/hook-dist/node-24.1.0.tar.gz", 0), before + 1)
+        self.assertTrue((vh / "nodes/24.1.0/bin/node").exists())
+
+        # Completion scripts are branded for the drop-in command and support all Volta shells.
+        z = runv("completions", "zsh").stdout
+        self.assertIn("#compdef volta", z); self.assertIn("_volta()", z); self.assertNotIn("bnm", z)
+        b = runv("completions", "bash").stdout
+        self.assertIn("_volta_complete", b); self.assertIn("complete -F _volta_complete volta", b)
+        f = runv("completions", "fish").stdout
+        self.assertIn("complete -c volta", f)
+        pw = runv("completions", "powershell").stdout
+        self.assertIn("Register-ArgumentCompleter -Native -CommandName volta", pw)
+        self.assertIn("volta", pw)
+        el = runv("completions", "elvish").stdout
+        self.assertIn("edit:completion:arg-completer[volta]", el)
+        # --verbose before the command and --quiet both still parse correctly. Remove the
+        # cached copy first so the fetch actually walks the hook/download path again.
+        shutil.rmtree(vh / "nodes/24.1.0")
+        v = runv("--verbose", "fetch", "node@24.1.0", cwd=proj)
+        self.assertIn("volta[debug]: Node archive URL", v.stderr)
+        shutil.rmtree(vh / "nodes/24.1.0")
+        q = runv("fetch", "--quiet", "node@24.1.0", cwd=proj)
+        self.assertNotIn("[debug]", q.stderr)
 
 
 if __name__ == "__main__":

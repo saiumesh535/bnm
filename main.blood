@@ -29,7 +29,40 @@ fn run_shim(cmd: NodeCommand, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys
     }
 }
 
+fn has_flag_before_separator(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == "--" { return false }
+        if a == flag { return true }
+    }
+    false
+}
+
+/// --verbose / --quiet are implemented by re-execing the CLI once with the namespace's
+/// LOGLEVEL set (debug / error). This makes nested shim invocations inherit the same level and
+/// avoids threading a logging flag through every resolver function.
+fn maybe_reexec_for_log_level(args: Vec<str>) -> () needs { std.sys.Env, std.sys.ProcSys, std.os.Libc } {
+    let verbose = has_flag_before_separator(args, "--verbose")
+    let quiet = has_flag_before_separator(args, "--quiet")
+    if !verbose && !quiet { return }
+    let target = if verbose { "debug" } else { "error" }
+    let current = std.text.ascii_lower_str(ns_var("LOGLEVEL") ?? "")
+    if current == target || (verbose && current == "verbose") { return }
+    let exe_opt: Option<str> = try { Option.Some(std.os.self_path()?) } catch { std.os.Errno { .. } => Option.None }
+    let exe = match exe_opt {
+        Option.Some(e) => e,
+        Option.None => return,
+    }
+    let argv = Vec.new<str>()
+    argv.push(exe.clone())
+    for a in args { argv.push(a.clone()) }
+    let key = if program_name() == "volta" { "VOLTA_LOGLEVEL" } else { "BNM_LOGLEVEL" }
+    let base = std.sys.Env.snapshot()
+    let env = try { base.set(key, target)? } catch { std.Malformed { .. } => return }
+    try { std.sys.exec_replace(exe, argv, env)? } catch { std.os.Errno { .. } => () }
+}
+
 fn run_named(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.ProcSys, BnmTty, std.sys.Clock, std.os.Libc } {
+    maybe_reexec_for_log_level(args.clone())
     try { run_cli(args)? } catch {
         Fail.Message(m) => { eprint("${program_name()}: $m"); 1u8 },
         Fail.Usage(m) => { eprint("${program_name()}: $m"); 2u8 },

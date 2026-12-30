@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>bnm — The tiny Node.js version manager</title>
-  <meta name="description" content="bnm is a Node.js-only version manager with Volta-compatible pins, opt-in activation, lazy provisioning, a Node-only Volta drop-in mode, and ~1.7 ms shim overhead. Written in Blood. 882 KB.">
+  <meta name="description" content="bnm is a Node.js-only version manager with Volta-compatible pins, opt-in activation, lazy provisioning, a Node-only Volta drop-in mode, and ~1.7 ms shim overhead. Written in Blood. 898 KB.">
   <meta name="theme-color" content="#08090c">
   <meta property="og:title" content="bnm — The tiny Node.js version manager">
-  <meta property="og:description" content="Volta-compatible Node pins, opt-in activation, direct-exec shims, and a Node-only Volta drop-in. 882 KB binary, 1.68 ms overhead, 2.1 MB RSS. Benchmarked against Volta and mise.">
+  <meta property="og:description" content="Volta-compatible Node pins, opt-in activation, direct-exec shims, and a Node-only Volta drop-in. 898 KB binary, 1.68 ms overhead, 2.1 MB RSS. Benchmarked against Volta and mise.">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -124,7 +124,7 @@
 
           <div class="stat-strip">
             <div class="stat">
-              <span class="stat-num">882<span>KB</span></span>
+              <span class="stat-num">898<span>KB</span></span>
               <span class="stat-label">single binary (bnm + volta)</span>
             </div>
             <div class="stat">
@@ -194,7 +194,7 @@
           <article class="card reveal">
             <div class="card-icon">⌘</div>
             <h3>Shell completions</h3>
-            <p>Generated for zsh, bash and fish with <code>bnm completions [shell]</code>. Write to a file with <code>-o FILE</code>, overwrite with <code>-f</code>.</p>
+            <p>Generated for zsh, bash, fish, PowerShell (<code>pwsh</code>) and elvish with <code>bnm completions [shell]</code>, branded for <code>bnm</code> or <code>volta</code>. Write to a file with <code>-o FILE</code>, overwrite with <code>-f</code>.</p>
           </article>
 
           <article class="card span-2 reveal">
@@ -208,7 +208,7 @@
             <div class="card-icon">▤</div>
             <h3>Mirrors, hooks, clean downloads</h3>
             <div class="split">
-              <p>Global hooks in <code>$BNM_HOME/hooks.json</code> (or <code>$VOLTA_HOME/hooks.json</code>) and project hooks in <code>.bnm/hooks.json</code> / <code>.volta/hooks.json</code> customize <code>index</code>, <code>latest</code>, and <code>distro</code> URLs via <code>prefix</code>, <code>template</code>, or a <code>bin</code> script. Project hooks override global.</p>
+              <p>Global hooks in <code>$BNM_HOME/hooks.json</code> (or <code>$VOLTA_HOME/hooks.json</code>) and project hooks in <code>.bnm/hooks.json</code> / <code>.volta/hooks.json</code> customize <code>index</code>, <code>latest</code>, and <code>distro</code> URLs via <code>prefix</code>, <code>template</code>, or a <code>bin</code> script. Project hooks override global; <code>.volta</code> hooks are also discovered through <code>extends</code> chains.</p>
               <p>Exact cached versions run offline; <code>fetch</code> warms the cache without changing defaults. Interactive downloads show a live colored progress bar; <code>NO_COLOR</code> keeps it plain, and non-TTY output stays clean. <code>SHASUMS256.txt</code> still comes from the normal mirror base.</p>
             </div>
           </article>
@@ -222,7 +222,7 @@
           <article class="card span-2 reveal">
             <div class="card-icon">▶</div>
             <h3>Overrides, env &amp; flags</h3>
-            <p><code>bnm run</code> and <code>volta run</code> accept <code>--node &lt;spec&gt;</code>, repeatable <code>--env NAME=value</code>, and the <code>--node=</code>/<code>--env=</code> forms without changing defaults or project files. <code>--verbose</code>/<code>--quiet</code> are accepted and stripped; use <code>BNM_LOGLEVEL=debug</code> or <code>VOLTA_LOGLEVEL=debug</code> for URL diagnostics.</p>
+            <p><code>bnm run</code> and <code>volta run</code> accept <code>--node &lt;spec&gt;</code>, repeatable <code>--env NAME=value</code>, and the <code>--node=</code>/<code>--env=</code> forms without changing defaults or project files. <code>--verbose</code> turns on namespace debug diagnostics and <code>--quiet</code> sets error level; nested invocations inherit the level, and flags after <code>run --</code> pass to the child.</p>
             <div class="mini-code">bnm run --node 24 --env FOO=bar -- node -v</div>
           </article>
         </div>
@@ -265,7 +265,7 @@
           <div class="diagram-node">
             <span class="diagram-label">Shim</span>
             <code>$BNM_HOME/bin/node</code>
-            <small>copy of the same 882 KB binary</small>
+            <small>copy of the same 898 KB binary</small>
           </div>
           <span class="diagram-arrow">→</span>
           <div class="diagram-node">
@@ -287,10 +287,9 @@
             <ul class="ticks">
               <li>Omitted, <code>lts</code>, <code>latest</code></li>
               <li>Exact <code>22.14.0</code> (straight to dist URL)</li>
-              <li>Partial <code>22</code>, <code>22.14</code></li>
-              <li>Ranges: <code>^22</code>, <code>~22.5</code>, <code>&gt;=20, &lt;23</code> (Cargo-dialect semver)</li>
+              <li>Partial <code>22</code>, <code>22.14</code>, wildcards <code>20.x</code></li>
+              <li>Full npm-style ranges: <code>^22</code>, <code>~22.5</code>, <code>&gt;=20 &lt;23</code>, <code>20 - 22</code>, <code>20 || 22</code></li>
               <li>Explicit prereleases · platform availability checked</li>
-              <li>Not yet: OR <code>||</code>, hyphen, or space-only comparator ranges</li>
             </ul>
           </div>
           <div class="fact reveal">
@@ -339,8 +338,8 @@ scripts/volta-dropin-demo.sh</code></pre>
             <ul class="ticks">
               <li>Volta CLI syntax: <code>install</code>, <code>fetch</code>, <code>pin</code>, <code>uninstall</code>, <code>list</code>, <code>which</code>, <code>run</code>, completions</li>
               <li><code>VOLTA_HOME</code> (or <code>~/.volta</code>) with nodes, default, and <code>$VOLTA_HOME/bin</code> shims; shims detect the namespace from their location</li>
-              <li><code>volta.node</code> pins and <code>extends</code>; hooks at <code>$VOLTA_HOME/hooks.json</code> and <code>.volta/hooks.json</code> with <code>index</code>, <code>latest</code>, and <code>distro</code></li>
-              <li><code>run --env NAME=value</code> (repeatable); <code>--verbose</code>/<code>--quiet</code> accepted and stripped</li>
+              <li><code>volta.node</code> pins and <code>extends</code>; hooks at <code>$VOLTA_HOME/hooks.json</code> and <code>.volta/hooks.json</code> with <code>index</code>, <code>latest</code>, and <code>distro</code>; <code>.volta</code> hooks follow <code>extends</code> chains</li>
+              <li><code>run --env NAME=value</code> (repeatable); <code>--verbose</code> sets debug and <code>--quiet</code> sets error level; npm-style ranges and all-five-shell completions</li>
               <li>Package-manager commands exit 2 with a clear “Node.js only” message and create no shims</li>
               <li>No <code>volta setup</code>, no shell-profile edits</li>
             </ul>
@@ -410,11 +409,11 @@ scripts/volta-dropin-demo.sh</code></pre>
             </div>
             <div class="insight reveal">
               <span class="insight-num">25×</span>
-              <p>smaller than Volta's CLI + shim binaries combined — <b>0.88 MB</b> vs <b>22.3 MB</b></p>
+              <p>smaller than Volta's CLI + shim binaries combined — <b>0.90 MB</b> vs <b>22.3 MB</b></p>
             </div>
             <div class="insight reveal">
-              <span class="insight-num">200×</span>
-              <p>smaller than the mise binary — <b>0.88 MB</b> vs <b>176 MB</b></p>
+              <span class="insight-num">196×</span>
+              <p>smaller than the mise binary — <b>0.90 MB</b> vs <b>176 MB</b></p>
             </div>
           </div>
         </div>
@@ -448,7 +447,7 @@ scripts/volta-dropin-demo.sh</code></pre>
           </div>
         </div>
 
-        <p class="fineprint">Measurements are from one macOS arm64 host, two pinned Node versions, warm caches. CPU is user+system from <code>getrusage(RUSAGE_CHILDREN)</code>; memory is peak RSS of manager-only commands. Timing/CPU/RSS were captured on the 866 KB build; the size chart and comparison use the current 882 KB release that adds the Node-only Volta drop-in. Figures are observations, not universal guarantees. Reproduce with <code>MISE=/path/to/mise python3 benchmarks/three_way.py</code>.</p>
+        <p class="fineprint">Measurements are from one macOS arm64 host, two pinned Node versions, warm caches. CPU is user+system from <code>getrusage(RUSAGE_CHILDREN)</code>; memory is peak RSS of manager-only commands. Timing/CPU/RSS were captured on the 866 KB benchmark build; the size chart and comparison use the current 898 KB release. Figures are observations, not universal guarantees. Reproduce with <code>MISE=/path/to/mise python3 benchmarks/three_way.py</code>.</p>
       </div>
     </section>
 
@@ -484,10 +483,10 @@ scripts/volta-dropin-demo.sh</code></pre>
               <tr><th>Peak manager RSS (<code>which</code>)</th><td class="hl"><b>2,144 KB</b></td><td>7,520 KB</td><td>19,424 KB</td></tr>
               <tr><th>Peak manager RSS (<code>list</code>)</th><td class="hl"><b>2,144 KB</b></td><td>7,520 KB</td><td>19,728 KB</td></tr>
               <tr><th>Peak manager RSS (<code>--version</code>)</th><td class="hl"><b>1,952 KB</b></td><td>7,328 KB</td><td>13,808 KB</td></tr>
-              <tr><th>CLI binary footprint</th><td class="hl"><b>882 KB</b></td><td>11.9 MB CLI + 10.4 MB shim</td><td>176.0 MB</td></tr>
+              <tr><th>CLI binary footprint</th><td class="hl"><b>898 KB</b></td><td>11.9 MB CLI + 10.4 MB shim</td><td>176.0 MB</td></tr>
               <tr><th>Coexists with an existing Volta install</th><td class="hl">Yes in normal mode; drop-in is opt-in by binary name</td><td>—</td><td>Yes, separate state</td></tr>
               <tr><th>Platforms</th><td class="hl">macOS arm64 prototype</td><td>macOS, Linux, Windows</td><td>macOS, Linux, Windows</td></tr>
-              <tr><th>Implementation</th><td class="hl">Written in Blood — one 882 KB binary, shipped as <code>bnm</code> and <code>volta</code></td><td>—</td><td>—</td></tr>
+              <tr><th>Implementation</th><td class="hl">Written in Blood — one 898 KB binary, shipped as <code>bnm</code> and <code>volta</code></td><td>—</td><td>—</td></tr>
             </tbody>
           </table>
         </div>
@@ -507,7 +506,7 @@ scripts/volta-dropin-demo.sh</code></pre>
               <li>npm, Yarn or pnpm version management, pins, or shims (rejected with exit 2 in drop-in)</li>
               <li>Global package management, <code>.npmrc</code>, package-manager hooks</li>
               <li><code>volta setup</code>, profile edits, or persistent PATH changes</li>
-              <li>Full Volta parity: <code>||</code>/hyphen ranges, PowerShell/elvish completions, Linux &amp; Windows</li>
+              <li>Full Volta replacement: package managers, auto profile/PATH setup, fish runtime verification, Linux &amp; Windows</li>
             </ul>
           </div>
         </div>
@@ -535,13 +534,13 @@ scripts/volta-dropin-demo.sh</code></pre>
               <tr><td><code>bnm run [--node &lt;spec&gt;] [--env NAME=value]... [--] &lt;cmd&gt; [args...]</code></td><td>Temporary version override and repeatable env vars without mutating config or defaults. Also accepts <code>--node=</code> and <code>--env=</code>; child flags after the command pass through.</td></tr>
               <tr><td><code>bnm activate [zsh|bash|fish]</code></td><td>Print shell code that prepends the shim directory to PATH.</td></tr>
               <tr><td><code>bnm deactivate [zsh|bash|fish]</code></td><td>Print shell code that restores the saved PATH.</td></tr>
-              <tr><td><code>bnm completions [zsh|bash|fish] [-o FILE] [-f]</code></td><td>Print or write shell completions.</td></tr>
+              <tr><td><code>bnm completions [zsh|bash|fish|powershell|elvish] [-o FILE] [-f]</code></td><td>Print or write shell completions (<code>pwsh</code> is accepted for PowerShell), branded for the active command name.</td></tr>
               <tr><td><code>bnm help [command]</code></td><td>Help for the CLI or a specific command.</td></tr>
               <tr><td><code>bnm --version</code></td><td>Print the version.</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="fineprint"><code>--verbose</code> and <code>--quiet</code> are accepted before the command (and among options for non-<code>run</code> commands) and stripped; they do not change diagnostics by themselves — set <code>BNM_LOGLEVEL=debug</code> or <code>VOLTA_LOGLEVEL=debug</code> for URL output. Pin and uninstall accept exactly one Node argument. Package-manager names return a clear usage error (exit 2).</p>
+        <p class="fineprint"><code>--verbose</code> sets namespace debug diagnostics (<code>BNM_LOGLEVEL</code>/<code>VOLTA_LOGLEVEL</code>=<code>debug</code>) and <code>--quiet</code> sets error level; nested invocations inherit the level, and flags after a <code>run</code> child command pass through untouched. Pin and uninstall accept exactly one Node argument. Package-manager names return a clear usage error (exit 2).</p>
 
         <div class="quickstart">
           <div class="code-card reveal">
@@ -581,7 +580,7 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
     <span class="p">}</span>
   <span class="p">}</span>
 <span class="p">}</span></code></pre>
-            <p class="code-note">Each action uses exactly one of <code>prefix</code>, <code>template</code>, or <code>bin</code>. <code>index</code>, <code>latest</code>, and <code>distro</code> are supported; <code>latest</code> resolves its own index URL. Project hooks override global hooks; <code>SHASUMS256.txt</code> still comes from the normal mirror base.</p>
+            <p class="code-note">Each action uses exactly one of <code>prefix</code>, <code>template</code>, or <code>bin</code>. <code>index</code>, <code>latest</code>, and <code>distro</code> are supported; <code>latest</code> resolves its own index URL. Project hooks override global hooks; <code>.volta</code> hooks follow <code>extends</code> chains, while <code>.bnm</code> hooks walk up from the current directory. <code>SHASUMS256.txt</code> still comes from the normal mirror base.</p>
           </div>
         </div>
       </div>
@@ -604,7 +603,7 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
                   <tr><td><code>BNM_HOME</code> / <code>VOLTA_HOME</code></td><td>Data directory. Defaults to <code>~/.bnm</code> in bnm mode and <code>~/.volta</code> in drop-in mode. Normal bnm mode never reads <code>VOLTA_*</code>.</td></tr>
                   <tr><td><code>BNM_NODE_MIRROR</code> / <code>VOLTA_NODE_MIRROR</code></td><td>Base distribution URL. Default <code>https://nodejs.org/dist</code>. <code>VOLTA_NODE_MIRROR</code> is a bnm-specific convenience.</td></tr>
                   <tr><td><code>BNM_NETWORK_TIMEOUT_SECS</code> / <code>VOLTA_NETWORK_TIMEOUT_SECS</code></td><td>Per-request curl max time. Default 600s archive, 120s index. <code>0</code> means default.</td></tr>
-                  <tr><td><code>BNM_LOGLEVEL</code> / <code>VOLTA_LOGLEVEL</code></td><td><code>debug</code> or <code>verbose</code> adds URL diagnostics on stderr.</td></tr>
+                  <tr><td><code>BNM_LOGLEVEL</code> / <code>VOLTA_LOGLEVEL</code></td><td><code>debug</code> or <code>verbose</code> adds URL diagnostics on stderr; <code>--verbose</code> sets <code>debug</code> and <code>--quiet</code> sets <code>error</code> for that invocation.</td></tr>
                   <tr><td><code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>, <code>ALL_PROXY</code>, <code>NO_PROXY</code></td><td>Honored by the curl transport, following curl's rules.</td></tr>
                   <tr><td><code>PROFILE</code> · inactive namespace</td><td><code>PROFILE</code> is ignored. bnm mode reads <code>BNM_*</code>; drop-in mode reads <code>VOLTA_*</code>.</td></tr>
                 </tbody>
@@ -638,10 +637,10 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
 
           <div class="docs-card reveal">
             <h3>Project status</h3>
-            <div class="status-row"><span class="pill ok">Supported</span><span>macOS arm64: full bnm mode plus Node-only <code>volta</code> drop-in — install/fetch/uninstall/pin/list/which/run, lazy provisioning, zsh/bash/fish activation code, completions, Volta pins &amp; extends, <code>index</code>/<code>latest</code>/<code>distro</code> hooks, integrity, concurrency, cache repair</span></div>
-            <div class="status-row"><span class="pill warn">Planned</span><span>Linux x86-64/arm64 and Windows parity (Linux mappings exist in code but have not been run; Windows is not implemented). Also open: npm-style ranges (<code>||</code>, hyphen, space-separated comparators), explicit <code>extends</code>-chain hook lookup outside cwd ancestry, PowerShell/elvish completions, fish runtime verification.</span></div>
-            <div class="status-row"><span class="pill muted">Tested</span><span>17 Blood unit tests · 19 black-box e2e fixture tests · 8 differential checks vs Volta 2.0.2 · live macOS smoke · installer smoke · isolated drop-in demo</span></div>
-            <p class="fineprint left">Status: macOS arm64 prototype. Blood is pre-1.0 and its TLS/crypto are unaudited; do not treat this as a production security boundary yet. Fish activation is generator-tested, not runtime-tested on the host. Drop-in mode never runs <code>volta setup</code> and never edits shell profiles.</p>
+            <div class="status-row"><span class="pill ok">Supported</span><span>macOS arm64: full bnm mode plus Node-only <code>volta</code> drop-in — install/fetch/uninstall/pin/list/which/run, npm-style ranges, lazy provisioning, zsh/bash/fish activation, all-five-shell completions, Volta pins &amp; extends, <code>extends</code>-chain <code>.volta</code> hooks, real verbose/quiet, integrity, concurrency, cache repair</span></div>
+            <div class="status-row"><span class="pill warn">Planned</span><span>Linux x86-64/arm64 and Windows parity (Linux mappings exist in code but have not been run; Windows is not implemented). Fish runtime activation is unverified (generator tested), and automatic shell-profile/PATH setup is intentionally not implemented.</span></div>
+            <div class="status-row"><span class="pill muted">Tested</span><span>18 Blood unit tests · 20 black-box e2e fixture tests · 8 differential checks vs Volta 2.0.2 · live macOS smoke · installer smoke · isolated drop-in demo</span></div>
+            <p class="fineprint left">Status: macOS arm64 prototype. Blood is pre-1.0 and its TLS/crypto are unaudited; do not treat this as a production security boundary yet. Drop-in mode never runs <code>volta setup</code> and never edits shell profiles.</p>
           </div>
         </div>
       </div>
@@ -652,7 +651,7 @@ bnm run --node 24 --env FOO=bar -- node -v</code></pre>
       <div class="wrap cta-inner reveal">
         <div>
           <h2>Give your shell a smaller Node manager.</h2>
-          <p>One 882 KB binary. Opt-in activation. Volta-compatible pins. Optional Node-only Volta drop-in. Nothing else touched.</p>
+          <p>One 898 KB binary. Opt-in activation. Volta-compatible pins. Optional Node-only Volta drop-in. Nothing else touched.</p>
         </div>
         <div class="cta-cmds">
           <div class="cmd" data-copy>

@@ -24,7 +24,7 @@ A Node.js-only version manager written in [Blood](https://blood-lang.org), with 
 - Project pins use `package.json` -> `volta.node` and `volta.extends`, exactly like Volta.
 - Hooks: global `$VOLTA_HOME/hooks.json`; project `.volta/hooks.json` found from the current directory upward. Node `index`, `latest`, and `distro` actions are honored (prefix/template/executable). The `latest` hook resolves `index.json` like Volta.
 - Environment: `VOLTA_HOME`, `VOLTA_NETWORK_TIMEOUT_SECS`, `VOLTA_LOGLEVEL`; `VOLTA_NODE_MIRROR` is a bnm-specific convenience. `VOLTA_*` settings are read only in drop-in mode; `BNM_*` settings in normal mode.
-- `--verbose`/`--quiet` are accepted on commands (the flags are stripped; `VOLTA_LOGLEVEL=debug` still controls debug diagnostics).
+- `--verbose` turns on `VOLTA_LOGLEVEL=debug` diagnostics and `--quiet` sets `error` level for that invocation (nested calls inherit it; flags after `run --` pass to the child).
 - Package-manager commands are rejected with exit code 2 and a clear "Node.js only" message: `volta install pnpm`, `volta pin npm@...`, Yarn/pnpm shims, and global packages are outside the drop-in.
 
 To use it in isolation, put the directory containing the `volta` binary and `$VOLTA_HOME/bin` on PATH:
@@ -45,7 +45,7 @@ scripts/volta-dropin-demo.sh
 
 **Important:** if you invoke `dist/volta` with no `VOLTA_HOME` set, it defaults to `~/.volta`, exactly like Volta. That will use and may create/overwrite shims in your real Volta home. Until you intend to replace Volta, always set an isolated `VOLTA_HOME` and PATH as above. The drop-in does not run `volta setup`, so it does not edit shell profiles or persistent PATH.
 
-Remaining drop-in gaps vs full Volta (also tracked in `CHECKLIST.md`): npm-style range syntax (`||`, hyphen, space-separated comparators), explicit `extends`-chain hook discovery outside the current directory ancestry, PowerShell/elvish completions, fish runtime verification, and all package-manager/global-package features.
+Resolved after the first drop-in proof: npm-style ranges (`||`, hyphen ranges, space-separated comparators), `.volta/hooks.json` discovery through explicit `extends` chains (including shared configs outside cwd ancestry), PowerShell/elvish completions branded for `volta`, and real `--verbose`/`--quiet` behavior. Remaining differences from full Volta: package-manager/global-package features (out of scope), no automatic shell-profile/PATH setup (this proof does not edit profiles), and fish activation was generated/tested but not executed because fish is not installed on this Mac. Linux/Windows are not verified.
 
 ## Install
 
@@ -206,7 +206,7 @@ $BNM_HOME/
 | `bnm run [--node <spec>] [--] <cmd> [args...]` | Temporary override without mutating config/defaults. |
 | `bnm activate [zsh\|bash\|fish]` | Print shell code that prepends the shim directory. |
 | `bnm deactivate [zsh\|bash\|fish]` | Print shell code that restores the saved PATH. |
-| `bnm completions [zsh\|bash\|fish] [-o FILE] [-f]` | Print or write shell completions. |
+| `bnm completions [zsh\|bash\|fish\|powershell\|elvish] [-o FILE] [-f]` | Print or write shell completions. |
 | `bnm help [command]` | Help. |
 | `bnm --version` | Version. |
 
@@ -216,7 +216,7 @@ Exit codes: `0` success, `2` usage error, `1` other failures.
 
 **Supported on macOS arm64:** Node install/fetch/uninstall/pin/list/which/run, lazy provisioning, zsh/bash/fish activation code, completions, Volta-compatible Node pins/extends, Node `index`/`latest`/`distro` hooks, integrity checks, concurrent installs, cache repair, `run --env`, and the Node-only `volta` drop-in mode.
 
-**Not yet verified / planned:** Linux x86-64/arm64 and Windows parity. The Blood code contains Linux platform mappings, but no Linux test run has been done. Windows is not implemented. Also open: npm-style ranges (`||`, hyphen, space-only comparators), explicit `extends`-chain hook discovery outside the current directory ancestry, PowerShell/elvish completions, and fish runtime verification.
+**Not yet verified / planned:** Linux x86-64/arm64 and Windows parity. The Blood code contains Linux platform mappings, but no Linux test run has been done. Windows is not implemented. Fish runtime activation is unverified (generator tested only), and automatic shell-profile/PATH setup is intentionally not implemented.
 
 **Deliberately not included:** npm/Yarn/pnpm version management, pinning or shims; global package management; `.npmrc`; package-manager hooks; command interception for package managers; `volta setup` or shell-profile editing; system installer/MSI.
 
@@ -224,12 +224,12 @@ Exit codes: `0` success, `2` usage error, `1` other failures.
 
 ```sh
 blood check
-blood test                 # 17 deterministic Blood unit tests
-python3 tests/e2e.py       # 19 black-box tests against a local fixture registry
+blood test                 # 18 deterministic Blood unit tests
+python3 tests/e2e.py       # 20 black-box tests against a local fixture registry
 python3 tests/compat.py    # differential checks against an existing Volta 2.0.2
 ```
 
-`tests/e2e.py` builds the binary, serves synthetic Node distributions and checksums from localhost, and runs every command with isolated `BNM_HOME`/`VOLTA_HOME`, `HOME`, and PATH. It never downloads real Node or modifies the host Volta installation. It covers both the `bnm` namespace and the Node-only `volta` drop-in: version resolution, pinning/extends, nested projects, lazy provisioning, shims, package-manager independence, activation/deactivation in zsh and bash, anti-interference snapshots, integrity failures, archive traversal/symlink rejection, cache repair, concurrent installs, hooks (including `latest`), `run --env`, and completions. The fish activation generator is unit-tested; fish itself was not installed on the test host. `scripts/volta-dropin-demo.sh` is a self-contained isolated drop-in demo.
+`tests/e2e.py` builds the binary, serves synthetic Node distributions and checksums from localhost, and runs every command with isolated `BNM_HOME`/`VOLTA_HOME`, `HOME`, and PATH. It never downloads real Node or modifies the host Volta installation. It covers both the `bnm` namespace and the Node-only `volta` drop-in: version resolution, pinning/extends, nested projects, lazy provisioning, shims, package-manager independence, activation/deactivation in zsh and bash, anti-interference snapshots, integrity failures, archive traversal/symlink rejection, cache repair, concurrent installs, hooks (including `latest` and `extends`-chain discovery), npm-style ranges, `run --env`, completions for all five shells, and verbose/quiet behavior. The fish activation generator is unit-tested; fish itself was not installed on the test host. `scripts/volta-dropin-demo.sh` is a self-contained isolated drop-in demo.
 
 `tests/compat.py` requires network access (to install two real Node versions into an isolated bnm home) and an existing Volta 2.0.2 with Node 22.14.0 and 24.22.0. It compares pin/nested/extends/default/override resolution and verifies that Volta sentinel files stay unchanged.
 

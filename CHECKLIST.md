@@ -2,7 +2,7 @@
 
 A Node.js-only, opt-in, Volta-compatible version manager written in Blood.
 
-Status: macOS arm64 core complete (2026-12-29). Volta parity audit on 2026-12-30 found the open in-scope gaps listed below; items outside the Node-only scope are intentional exclusions, not bugs.
+Status: macOS arm64 Node-only scope and isolated Volta drop-in proof complete (2026-12-30). Second parity audit closed the npm-range, extends-hook, latest-hook, verbose/quiet, completions, and run --env gaps. Remaining: fish runtime execution on a host without fish, automatic shell-profile/PATH setup (deliberately not done in the isolated proof), package managers/global packages (out of scope), and Linux/Windows platform work.
 
 ## Scope
 
@@ -28,7 +28,7 @@ Status: macOS arm64 core complete (2026-12-29). Volta parity audit on 2026-12-30
 - [x] A11 `list`: installed versions, default, and the version applying in the current directory.
 - [x] A12 `which`: actual binary for `node`, `npm`, `npx`, or `corepack`.
 - [x] A13 `run --node <spec> -- <command> [args...]`: temporary override; does not alter defaults or project files; passes args through. (`--env` is still open — see parity audit.)
-- [x] A14 Completions for zsh, bash, and fish.
+- [x] A14 Completions for zsh, bash, fish, PowerShell, and elvish.
 - [x] A15 Output discipline: diagnostics/progress on stderr; machine-readable stdout for `which`, completions, and shell code.
 - [x] A16 Interactive archive downloads show a live colored progress bar with percentage and transferred/total size on a TTY; `NO_COLOR` disables color, and non-TTY stderr stays free of progress redraws (unit + pseudo-terminal e2e tests).
 
@@ -96,23 +96,27 @@ Status: macOS arm64 core complete (2026-12-29). Volta parity audit on 2026-12-30
 - [x] D1 Invoked as `volta`, uses Volta CLI syntax for Node commands (`install`, `fetch`, `uninstall node`, `pin`, `list`, `which`, `run --node`, `help`, `--version`, completions).
 - [x] D2 Volta environment: `VOLTA_HOME`, fallback `~/.volta`, nodes/default/cache under home, shims in `$VOLTA_HOME/bin`; shims detect namespace from location even when `VOLTA_HOME` is unset.
 - [x] D3 Project pinning: `volta pin node@...` writes exact `volta.node`; reads nearest manifest + `extends`; preserves other fields; shims switch per project with no activation step.
-- [x] D4 Volta hook paths/schema for Node: `$VOLTA_HOME/hooks.json` and `.volta/hooks.json`; `index`, `latest`, `distro`; prefix/template/bin. `latest` resolves its own index URL.
+- [x] D4 Volta hook paths/schema for Node: `$VOLTA_HOME/hooks.json` and `.volta/hooks.json` across the nearest manifest + explicit `extends` chain; `index`, `latest`, `distro`; prefix/template/bin. `latest` resolves its own index URL.
 - [x] D5 `run --env NAME=value` and `--env=NAME=value` (repeatable), alongside `--node`.
-- [x] D6 `--verbose`/`--quiet` accepted on commands and before the command; flags after a `run` child command are passed through.
+- [x] D6 `--verbose`/`--quiet` accepted on commands and before the command; verbose re-execs the CLI with `<NS>_LOGLEVEL=debug`, quiet with `error`; flags after `run --` pass to the child unchanged.
 - [x] D7 Pin argument strictness: extra arguments are rejected (Node-only `pin` accepts one spec).
 - [x] D8 Node-only drop-in boundary: package-manager commands exit 2 with a clear message and create no shims.
 - [x] D9 Isolated proof tests 19/20 and `scripts/volta-dropin-demo.sh`; real `~/.volta` and `~/.bnm` untouched by tests/demo.
+- [x] D10 npm-style Node ranges: OR (`||`), hyphen (`20 - 22`), space-separated comparator lists (`>=20 <23`), comma lists, and wildcards.
+- [x] D11 Hook discovery via explicit `extends` chains, including shared config directories outside cwd ancestry (e2e 21).
+- [x] D12 Completions for zsh, bash, fish, PowerShell, and elvish, branded for the active command name.
+- [x] D13 Real `--verbose`/`--quiet` diagnostics using one-shot re-exec; child flags after `run --` untouched.
 
 ## Volta parity audit (Node-only scope, 2026-12-30)
 
 Open gaps inside the agreed Node-only scope:
 
 - [x] P1 — **Node `latest` hook.** Implemented for both namespaces: `latest` resolves its own index URL (tested in e2e 19).
-- [ ] P1 — **Full npm-style Node version ranges.** bnm uses Blood's Cargo-dialect semver: OR ranges (`20 || 22`), hyphen ranges (`20 - 22`), and space-separated comparators without commas (`>=20 <23`) are not accepted. Volta uses `node-semver` and accepts those forms.
-- [ ] P1 — **Volta hook discovery through explicit `extends` chains.** Global hooks and `.volta/hooks.json`/`.bnm/hooks.json` found by walking up from cwd now work (tested for global `.volta` in e2e 19); a shared config file whose directory is outside cwd ancestry is not yet checked for a sibling hook file.
+- [x] P1 — **Full npm-style Node version ranges.** OR ranges (`20 || 22`), hyphen ranges (`20 - 22`), space-separated comparators (`>=20 <23`), comma lists, and wildcards are now parsed into Cargo-dialect alternatives; unit-tested.
+- [x] P1 — **Volta hook discovery through explicit `extends` chains.** Nearest manifest + each `volta.extends` target is followed for `.volta/hooks.json`; shared configs outside cwd ancestry are covered (e2e 21).
 - [x] P1 — **`run --env NAME=value`.** Implemented for both namespaces, repeatable and `--env=...` form (tested in e2e 19).
-- [ ] P2 — **`--verbose` diagnostic behavior.** `--verbose`/`--quiet` are now accepted and stripped (child flags after `run --` pass through), but `--verbose` does not yet increase diagnostics by itself; use `BNM_LOGLEVEL=debug` / `VOLTA_LOGLEVEL=debug`.
-- [ ] P2 — **Completions for PowerShell and elvish.** Volta emits all five shells; bnm supports zsh, bash, and fish.
+- [x] P2 — **`--verbose`/`--quiet` diagnostic behavior.** `--verbose` re-execs with `BNM_LOGLEVEL=debug`/`VOLTA_LOGLEVEL=debug`; `--quiet` sets `error`; nested invocations inherit; e2e 19/21 verify debug output and quietness.
+- [x] P2 — **Completions for PowerShell and elvish.** All five shell generators now exist and are branded for `volta` in drop-in mode (e2e 21).
 - [ ] P2 — **Fish activation runtime verification.** Generator is unit-tested and correct by inspection, but fish is not installed on this host, so it has not been executed.
 - [x] P2 — **Pin argument strictness.** Extra arguments are rejected with usage exit 2.
 
@@ -138,8 +142,8 @@ Intentional differences (not parity bugs):
 
 ## Verification snapshot
 
-- `blood test`: 17 passed.
-- `python3 tests/e2e.py`: 19 passed (includes bnm namespace + Volta drop-in namespace).
+- `blood test`: 18 passed.
+- `python3 tests/e2e.py`: 20 passed (includes bnm namespace + Volta drop-in namespace).
 - `python3 tests/compat.py`: 8 differential checks passed against Volta 2.0.2.
 - Live real-Node smoke on macOS arm64: Node 22.24.0, 26.15.1, 20.20.2 switched through activated zsh; npm/npx/corepack and stdin/async behavior checked.
 - Release: `dist/bnm-macos-arm64` + `.sha256`; installer left an isolated `.zshrc` byte-identical.

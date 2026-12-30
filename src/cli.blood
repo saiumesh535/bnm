@@ -273,14 +273,46 @@ fn cmd_deactivate(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.
     0u8
 }
 
-fn completions_script(shell: str) -> str {
-    if shell == "zsh" {
-        "#compdef bnm\n_bnm() {\n  local -a commands\n  commands=(install fetch uninstall pin list which run activate deactivate completions help)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _files\n  fi\n}\ncompdef _bnm bnm\n"
-    } else if shell == "bash" {
-        "_bnm_complete() {\n  local cur=\"$${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=( $$(compgen -W \"install fetch uninstall pin list which run activate deactivate completions help\" -- \"$$cur\") )\n}\ncomplete -F _bnm_complete bnm\n"
+fn completion_commands() -> str needs { std.sys.Env, std.os.Libc } {
+    if program_name() == "volta" {
+        "install fetch uninstall pin list which run completions help"
     } else {
-        "complete -c bnm -f -a 'install fetch uninstall pin list which run activate deactivate completions help'\n"
+        "install fetch uninstall pin list which run activate deactivate completions help"
     }
+}
+
+fn completion_shell(name: str) -> Option<str> {
+    let n = std.text.ascii_lower_str(name.trim())
+    if n == "pwsh" { return Option.Some("powershell") }
+    if n == "powershell" || n == "elvish" || n == "zsh" || n == "bash" || n == "fish" { return Option.Some(n) }
+    Option.None
+}
+
+fn detect_completion_shell() -> Option<str> needs { std.sys.Env } {
+    let sh = std.sys.Env.var("SHELL") ?? ""
+    if sh.len() == 0u64 { return Option.None }
+    completion_shell(basename(sh))
+}
+
+fn completions_script(shell: str) -> str needs { std.sys.Env, std.os.Libc } {
+    let prog = program_name()
+    let cmds = completion_commands()
+    if shell == "zsh" {
+        let out = "#compdef $prog\n_${prog}() {\n  local -a commands\n  commands=($cmds)\n  if (( CURRENT == 2 )); then\n    _describe 'command' commands\n  else\n    _files\n  fi\n}\ncompdef _${prog} $prog\n"
+        return out
+    }
+    if shell == "bash" {
+        let out = "_${prog}_complete() {\n  local cur=\"$${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=( $$(compgen -W \"$cmds\" -- \"$$cur\") )\n}\ncomplete -F _${prog}_complete $prog\n"
+        return out
+    }
+    if shell == "fish" {
+        return "complete -c $prog -f -a '$cmds'\n"
+    }
+    if shell == "powershell" {
+        let out = "Register-ArgumentCompleter -Native -CommandName $prog -ScriptBlock {\n  param($$wordToComplete, $$commandAst, $$cursorPosition)\n  '$cmds'.Split(' ') | Where-Object { $$_ -like \"$$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($$_, $$_, 'ParameterValue', $$_) }\n}\n"
+        return out
+    }
+    "set edit:completion:arg-completer[$prog] = { |@words| put $cmds }\n"
 }
 
 fn cmd_completions(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Fail } {
@@ -306,17 +338,17 @@ fn cmd_completions(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         }
         if a.starts_with("-") { fail Fail.Usage("completions: unknown option '$a'") }
         if shell.is_some() { fail Fail.Usage("completions accepts at most one shell name") }
-        match normalize_shell(a) {
+        match completion_shell(a) {
             Option.Some(s) => shell = Option.Some(s),
-            Option.None => fail Fail.Usage("completions supports zsh, bash, and fish; got '$a'"),
+            Option.None => fail Fail.Usage("completions supports zsh, bash, fish, powershell, and elvish; got '$a'"),
         }
         i += 1u64
     }
     let chosen = match shell {
         Option.Some(s) => s,
-        Option.None => match detect_shell() {
+        Option.None => match detect_completion_shell() {
             Option.Some(s) => s,
-            Option.None => fail Fail.Usage("cannot detect shell; use bnm completions zsh|bash|fish"),
+            Option.None => fail Fail.Usage("cannot detect shell; name one: zsh, bash, fish, powershell, or elvish"),
         },
     }
     let script = completions_script(chosen)

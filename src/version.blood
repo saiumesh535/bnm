@@ -127,6 +127,91 @@ fn parse_req(spec: str) -> Option<semver.VersionReq> {
     try { Option.Some(semver.VersionReq.parse(spec)?) } catch { semver.Error { .. } => Option.None }
 }
 
+fn join_comparator_tokens(alt: str) -> Option<str> {
+    let tokens = Vec.new<str>()
+    for raw in alt.split(" ") {
+        let t = raw.trim()
+        if t.len() == 0u64 { continue }
+        let tok = t.replace(",", "")
+        if tok.len() == 0u64 { continue }
+        if tokens.len() > 0u64 {
+            let last = tokens[tokens.len() - 1u64]
+            let last_len = last.len()
+            let merge = last == ">" || last == ">=" || last == "<" || last == "<=" || last == "=" || last == "^" || last == "~" || last.ends_with(">") || last.ends_with("<") || last.ends_with("=") || last.ends_with("^") || last.ends_with("~")
+            if merge {
+                let merged = last.clone()
+                merged.push(tok)
+                tokens[tokens.len() - 1u64] = merged
+                continue
+            }
+        }
+        tokens.push(tok)
+    }
+    if tokens.len() == 0u64 { return Option.None }
+    let out = ""
+    for i in 0u64..tokens.len() {
+        if i > 0u64 { out.push(", ") }
+        out.push(tokens[i])
+    }
+    Option.Some(out)
+}
+
+fn partial_parts(s: str) -> Option<Vec<u64>> {
+    let parts = s.split(".")
+    if parts.len() == 0u64 || parts.len() > 3u64 { return Option.None }
+    let out = Vec.new<u64>()
+    for p in parts {
+        if !is_ascii_digits(p) { return Option.None }
+        match parse_part(p) { Option.Some(n) => out.push(n), Option.None => return Option.None }
+    }
+    Option.Some(out)
+}
+
+/// Converts npm's `A - B` hyphen range into Cargo-dialect comparators.
+fn hyphen_range(alt: str) -> Option<str> {
+    let at: Option<u64> = try { Option.Some(alt.find(" - ")?) } catch { std.NotFound { .. } => Option.None }
+    let pos = match at { Option.Some(i) => i, Option.None => return Option.None }
+    let left_text = strip_v(alt[0u64..pos].trim())
+    let right_text = strip_v(alt[pos + 3u64..alt.len()].trim())
+    let left = match partial_parts(left_text) { Option.Some(v) => v, Option.None => return Option.None }
+    let right = match partial_parts(right_text) { Option.Some(v) => v, Option.None => return Option.None }
+    let lm = left[0]
+    let ln = if left.len() > 1u64 { left[1] } else { 0u64 }
+    let lp = if left.len() > 2u64 { left[2] } else { 0u64 }
+    let rm = right[0]
+    let rn = if right.len() > 1u64 { right[1] } else { 0u64 }
+    let rp = if right.len() > 2u64 { right[2] } else { 0u64 }
+    let out = ">=${lm}.${ln}.${lp}, "
+    if right.len() == 1u64 {
+        out.push("<${rm + 1u64}.0.0")
+    } else if right.len() == 2u64 {
+        out.push("<${rm}.${rn + 1u64}.0")
+    } else {
+        out.push("<=${rm}.${rn}.${rp}")
+    }
+    Option.Some(out)
+}
+
+/// Parses npm-style range syntax into a disjunction of Cargo semver requirements:
+/// `||` alternatives, hyphen ranges (`20 - 22`), comma lists, and space-separated
+/// comparators (`>=20 <23`). Returns None when any alternative is malformed.
+fn parse_range_alternatives(spec: str) -> Option<Vec<semver.VersionReq>> {
+    let out = Vec.new<semver.VersionReq>()
+    for raw_alt in spec.split("||") {
+        let alt = strip_v(raw_alt.trim())
+        if alt.len() == 0u64 { return Option.None }
+        let normalized = match hyphen_range(alt) {
+            Option.Some(h) => h,
+            Option.None => match join_comparator_tokens(alt) { Option.Some(n) => n, Option.None => return Option.None },
+        }
+        match parse_req(normalized) {
+            Option.Some(req) => out.push(req),
+            Option.None => return Option.None,
+        }
+    }
+    if out.len() == 0u64 { Option.None } else { Option.Some(out) }
+}
+
 /// Resolves a user spec against the index (newest first).
 ///
 /// Supported forms: empty/lts/lts/*, latest, exact and partial numeric versions
@@ -140,11 +225,11 @@ pub fn resolve_node(spec: str, releases: Vec<Release>, platform_file: str) -> Op
     let bare = strip_v(raw)
     let is_latest = lower == "latest" || bare == "*" || lower == "node"
     let numeric = only_numeric_spec(bare)
-    let exact_pre = bare.contains("-")
-    let req: Option<semver.VersionReq> = if want_lts || is_latest || numeric || exact_pre {
+    let exact_pre = bare.contains("-") && !bare.contains(" ") && !bare.contains("||")
+    let reqs: Option<Vec<semver.VersionReq>> = if want_lts || is_latest || numeric || exact_pre {
         Option.None
     } else {
-        parse_req(bare)
+        parse_range_alternatives(bare)
     }
 
     for i in 0u64..releases.len() {
@@ -161,10 +246,16 @@ pub fn resolve_node(spec: str, releases: Vec<Release>, platform_file: str) -> Op
             if partial_matches(bare, rel.parsed) { return Option.Some(rel) }
             continue
         }
-        match req {
-            Option.Some(r) => if exact_pre {
-                if rel.version == bare { return Option.Some(rel) }
-            } else if r.matches(rel.parsed) { return Option.Some(rel) },
+        if exact_pre {
+            if rel.version == bare { return Option.Some(rel) }
+            continue
+        }
+        match reqs {
+            Option.Some(list) => {
+                for r in list {
+                    if r.matches(rel.parsed) { return Option.Some(rel) }
+                }
+            },
             Option.None => return Option.None,
         }
     }
@@ -183,7 +274,7 @@ const INDEX_FIXTURE: str = "[{\"version\":\"v23.1.0\",\"lts\":false,\"files\":[\
 fn resolved_version(spec: str, releases: Vec<Release>) -> str {
     match resolve_node(spec, releases, "osx-arm64-tar") {
         Option.Some(r) => r.version,
-        Option.None => { assert false; "" },
+        Option.None => "",
     }
 }
 
@@ -211,4 +302,16 @@ test "parses the index and resolves Node specs" {
     assert unavailable.is_none()
     let prerelease = resolve_node("23.1.0-beta.1", releases, "osx-arm64-tar")
     assert prerelease.is_none()
+}
+
+test "resolves npm-style OR, hyphen and space-separated ranges" {
+    let releases = parse_index(INDEX_FIXTURE)?
+    assert resolved_version("20 || 23", releases) == "23.1.0"
+    assert resolved_version("^20 || ^22", releases) == "22.14.0"
+    assert resolved_version("20 - 22", releases) == "22.14.0"
+    assert resolved_version("20 - 20", releases) == "20.19.0"
+    assert resolved_version(">=20 <23", releases) == "22.14.0"
+    assert resolved_version(">=20, <22", releases) == "20.19.0"
+    assert resolved_version("20.x", releases) == "20.19.0"
+    assert resolved_version("20 || nonsense", releases) == ""
 }

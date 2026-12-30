@@ -2,7 +2,7 @@
 
 Date: 2026-12-29. Target comparison: Volta 2.0.2. Platform measured: macOS 26.6.2, Apple M4 (arm64). Compiler: Blood 0.0.26.
 
-Release artifact: `dist/bnm-macos-arm64` and identical `dist/volta` (882 KB), SHA-256 `6423d790eb7470a07979b7d0734a0cbcf84cb4be597f5fbdbd926387b065f385`.
+Release artifact: `dist/bnm-macos-arm64` and identical `dist/volta` (898 KB), SHA-256 `b7cf13252a3e0613836fc7044ffab31d3b2e3ad70a6161a9b3b7ab112c66da01`.
 
 ## Status summary
 
@@ -45,7 +45,7 @@ It does **not** manage package managers. Yarn, pnpm, and npm version management,
 | Volta non-interference | Snapshot checks for files, profiles, and Volta sentinels; project files remain valid for both | e2e 08; compatibility script |
 | Packaging | Release build script, checksum, profile-neutral installer, release binary | installer smoke; artifact |
 | Download progress | Interactive archive downloads show a live colored bar with percentage and transferred/total size; `NO_COLOR` removes color while keeping the bar; non-TTY/CI output has no progress characters | e2e 18; progress unit tests; pseudo-terminal smoke |
-| Volta drop-in (Node-only) | `volta` argv0 namespace, `VOLTA_HOME`/`~/.volta`, `$VOLTA_HOME/bin` shims, `volta.node`/extends pins, `.volta/hooks.json` + `$VOLTA_HOME/hooks.json`, `node.latest` hook, `run --env`, accepted `--verbose/--quiet`, isolated proof tests | e2e 19, 20; drop-in demo script |
+| Volta drop-in (Node-only) | `volta` argv0 namespace, `VOLTA_HOME`/`~/.volta`, `$VOLTA_HOME/bin` shims, `volta.node`/extends pins, `.volta/hooks.json` + `$VOLTA_HOME/hooks.json` including `extends` chains, `node.latest` hook, npm-style ranges (`||`, hyphen, space comparators), `run --env`, real `--verbose/--quiet`, all-shell completions, isolated proof tests | e2e 19–21; drop-in demo script |
 | Documentation | README, checklist, this report, generated benchmark report | repository files |
 
 ## Intentional exclusions and limitations
@@ -62,8 +62,8 @@ It does **not** manage package managers. Yarn, pnpm, and npm version management,
 
 ## Test results
 
-- **Blood unit tests:** 17 passed (`blood test`), covering version parsing/resolution, JSON manifest extraction/edit preservation, extends/cycles, hook templates, activation generators, checksum parsing, tar member/link validation, command naming, TTY query, progress-frame layout/colors, and header parsing.
-- **Black-box fixture suite:** 19 passed (`python3 tests/e2e.py`). It builds the binary, serves synthetic Node releases from localhost, and exercises both the `bnm` namespace and the Node-only `volta` drop-in namespace in isolated homes/PATHs, including live TTY progress, clean non-TTY downloads, Volta hooks, `run --env`, and project pinning.
+- **Blood unit tests:** 18 passed (`blood test`), covering version parsing/resolution (including OR/hyphen/space npm ranges), JSON manifest extraction/edit preservation, extends/cycles, hook templates, activation generators, checksum parsing, tar member/link validation, command naming, TTY query, progress-frame layout/colors, and header parsing.
+- **Black-box fixture suite:** 20 passed (`python3 tests/e2e.py`). It builds the binary, serves synthetic Node releases from localhost, and exercises both the `bnm` namespace and the Node-only `volta` drop-in namespace in isolated homes/PATHs, including live TTY progress, clean non-TTY downloads, Volta hooks, extends-chain hook discovery, `run --env`, npm-style ranges, verbose/quiet, completions, and project pinning.
 - **Differential Volta 2.0.2 run:** 8 checks passed (`python3 tests/compat.py`): pin A, pin B, nested `extends`, nearest manifest without `volta` uses default, `node_modules` package skipped, `run --node` override, `which node`, and unchanged Volta sentinel files.
 - **Live macOS smoke:** real Node v22.24.0, v26.15.1, and v20.20.2 installed and switched through an activated zsh; npx/npm and shell stdin/async Node processes worked; real Volta remained at 2.0.2. Node 26 lacked Corepack and bnm reported it instead of borrowing another one.
 - **Installer smoke:** installed the release binary into a temp HOME, SHA matched, `.zshrc` was byte-identical, and no shell profile was created or edited.

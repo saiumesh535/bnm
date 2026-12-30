@@ -97,11 +97,11 @@
       unit: "MB",
       fmt: function (v) { return v.toFixed(2); },
       items: [
-        { key: "bnm", value: 0.88, sub: "882 KB" },
+        { key: "bnm", value: 0.90, sub: "898 KB" },
         { key: "volta", value: 22.3, sub: "11.9 + 10.4 MB" },
         { key: "mise", value: 176.0, sub: "" }
       ],
-      note: "Volta is shown as CLI + shim binaries combined (22.3 MB). mise's 176 MB binary embeds backends for many tools — a different scope, not a defect. Installed Node 22.14.0 directories are near-identical (~176 MB). Size uses the current 882 KB release; timing/CPU/RSS charts were measured on the 866 KB benchmark build."
+      note: "Volta is shown as CLI + shim binaries combined (22.3 MB). mise's 176 MB binary embeds backends for many tools — a different scope, not a defect. Installed Node 22.14.0 directories are near-identical (~176 MB). Size uses the current 898 KB release; timing/CPU/RSS charts were measured on the 866 KB benchmark build."
     }
   };
 
@@ -194,9 +194,9 @@
   ];
 
   var SIZE_ROWS = [
-    ["CLI binary (current bnm / volta)", 903276 / 1024, 12469288 / 1024, 184559168 / 1024],
+    ["CLI binary (current bnm / volta)", 919804 / 1024, 12469288 / 1024, 184559168 / 1024],
     ["Shim launcher", "same binary", 10892408 / 1024, "uses CLI"],
-    ["CLI + shim combined", 903276 / 1024, (12469288 + 10892408) / 1024, 184559168 / 1024],
+    ["CLI + shim combined", 919804 / 1024, (12469288 + 10892408) / 1024, 184559168 / 1024],
     ["Installed Node 22.14.0 dir", 180156, 180908, 180160]
   ];
 
