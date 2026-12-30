@@ -28,8 +28,8 @@ Open http://127.0.0.1:8788/.
 
 ## Deploy
 
-Live at https://bnm.saiumesh.workers.dev (Cloudflare Workers static assets).
+Live at https://bnm.saiumesh.dev (Cloudflare Workers static assets).
 
 ```sh
-npx wrangler deploy --assets ./website --name bnm --compatibility-date=2026-12-30
+npx wrangler deploy --assets ./website --name bnm --compatibility-date=2026-12-30 --domains bnm.saiumesh.dev
 ```

@@ -4,7 +4,7 @@ A Node.js version manager written in [Blood](https://blood-lang.org). bnm manage
 
 Normal `bnm` mode keeps its state in `$BNM_HOME` (default `~/.bnm`) and leaves Volta alone. `dist/volta` is the same binary under another name. It runs as a Node-only Volta drop-in that uses `VOLTA_HOME` and Volta CLI syntax.
 
-Website: https://bnm.saiumesh.workers.dev  
+Website: https://bnm.saiumesh.dev  
 Source: https://github.com/saiumesh535/bnm
 
 Status: macOS arm64 prototype. Blood is pre-1.0 and its TLS and crypto code are unaudited. Do not treat bnm as a production security boundary yet.
